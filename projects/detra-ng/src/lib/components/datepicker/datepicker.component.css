@@ -100,17 +100,49 @@
    Calendar Dropdown
    ══════════════════════════════════════════ */
 .ds-datepicker__dropdown {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  left: 0;
-  z-index: 100;
+  /* Renderizado no body pelo CDK Overlay: nunca empurra nem rola o container. */
+  position: relative;
+  box-sizing: border-box;
   min-width: 296px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  padding: var(--space-4);
+  max-width: calc(100vw - 16px);
+  background: var(--datepicker-bg, var(--dropdown-bg, var(--ds-datepicker-fallback-bg, #ffffff)));
+  color: var(--datepicker-text, var(--color-text-primary, #0f172a));
+  border: 1px solid var(--datepicker-border, var(--dropdown-border, rgba(36, 91, 235, 0.22)));
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: var(--datepicker-shadow, var(--dropdown-shadow, 0 20px 48px rgba(8, 15, 38, 0.32)));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: var(--space-4, 16px);
   animation: dsDatepickerFadeIn 0.2s ease-out;
+}
+
+/* ── Meses lado a lado ── */
+.ds-datepicker__months {
+  display: grid;
+  grid-template-columns: repeat(var(--ds-dp-months, 1), minmax(268px, 1fr));
+  gap: 20px;
+}
+
+.ds-datepicker__month {
+  min-width: 0;
+}
+
+.ds-datepicker__month-title {
+  text-align: center;
+  font-size: var(--text-sm, 14px);
+  font-weight: var(--font-semibold, 600);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-2, 8px);
+  user-select: none;
+}
+
+@media (max-width: 640px) {
+  .ds-datepicker__dropdown {
+    min-width: min(296px, calc(100vw - 16px));
+  }
+  .ds-datepicker__months {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ── Navigation header ── */
@@ -201,7 +233,11 @@
   border: 2px solid transparent;
   border-radius: 50%;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  /* Sem animar o raio: a faixa do intervalo troca círculo ↔ retângulo a cada hover. */
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
   user-select: none;
 }
 
@@ -239,6 +275,32 @@
 .ds-datepicker__day--disabled {
   opacity: 0.3;
   cursor: not-allowed;
+}
+
+/* ── Range (estilo reserva de hotel) ── */
+.ds-datepicker__day--in-range {
+  background-color: var(--ds-datepicker-range-bg, rgba(36, 91, 235, 0.14));
+  color: var(--ds-datepicker-range-text, var(--color-text-primary));
+  border-radius: 0;
+}
+
+.ds-datepicker__day--in-range:hover:not(:disabled) {
+  background-color: var(--ds-datepicker-range-bg-hover, rgba(36, 91, 235, 0.24));
+}
+
+.ds-datepicker__day--range-start,
+.ds-datepicker__day--range-end,
+.ds-datepicker__day--range-start:hover:not(:disabled),
+.ds-datepicker__day--range-end:hover:not(:disabled) {
+  background-color: var(--ds-datepicker-accent, #245beb);
+  border-color: var(--ds-datepicker-accent, #245beb);
+  color: var(--ds-datepicker-accent-text, #ffffff);
+  font-weight: var(--font-semibold, 600);
+}
+
+/* Dias de outro mês não aparecem com vários meses (evita datas duplicadas). */
+.ds-datepicker__dropdown--multi .ds-datepicker__day--other {
+  visibility: hidden;
 }
 
 /* ── Year grid ── */

@@ -5,6 +5,24 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.9.0] — 2026-11-29
+
+### Adicionado
+
+- **`ds-datepicker` modo intervalo** (`selectionMode="range"`, estilo reserva de hotel): o 1º clique marca o início e mantém o calendário aberto, o hover pinta a faixa provisória (`.ds-datepicker__day--in-range`, `--range-start`, `--range-end`), o 2º clique fecha o intervalo em ordem cronológica, emite `{ start, end }` no `ngModel`/`formControl` e em `(rangeChange)` e fecha. Campo mostra `dd/mm/aaaa — dd/mm/aaaa` (`rangeSeparator`). Fechar com só o 1º clique volta ao último intervalo confirmado. Novo tipo exportado `DateRangeValue`.
+- **`ds-datepicker` vários meses**: `[numberOfMonths]="1 | 2 | 3"` renderiza meses consecutivos lado a lado (`--ds-dp-months`), navegando juntos. Em telas ≤ 640px sempre 1 mês.
+- **`ds-dropdown [multiple]="true"`**: valor vira array (`writeValue(null)` → `[]`), cada clique alterna o item e o painel continua aberto, caixa de seleção `.ds-dropdown__check` em cada opção, barra com "Limpar" (`clearLabel`) quando há seleção, e o botão fechado mostra o 1º rótulo + badge `+N`. Métodos `getSelectedItems()` e `clearSelection()`.
+- Tokens: `--datepicker-bg`, `--datepicker-border`, `--datepicker-shadow`, `--datepicker-text`, `--ds-datepicker-accent`, `--ds-datepicker-range-bg`, `--ds-dropdown-check-bg`, `--ds-dropdown-badge-bg/-text`.
+- Testes unitários (Jasmine) do datepicker e do dropdown múltiplo; `npm test -- <app-host>` roda os specs dentro de um app Angular (ver `scripts/run-specs.mjs`).
+
+### Corrigido
+
+- **`ds-datepicker` preso no container**: o calendário agora abre no `body` via CDK Overlay (posição conectada ao campo com fallback cima/baixo e esquerda/direita, `withPush` e margem de 8px), então não gera mais rolagem interna em modais com `overflow: auto`.
+- **`ds-datepicker` transparente**: fundo opaco `var(--datepicker-bg, var(--dropdown-bg, #fff))` (no escuro, reserva `#0f1a36`), borda e sombra próprias.
+- **`ds-datepicker` não fechava ao clicar fora dentro de `ds-dialog`**: troca do `document:click` por backdrop transparente do overlay + `Escape` pelo `keydownEvents()`, com trava de 180ms para o clique no ícone não reabrir. Overlay destruído no `ngOnDestroy`.
+- **`ds-dropdown`**: overlay com `disposeOnNavigation: false` (mudar query params não fecha mais o painel por fora).
+- `base/global.css`: `.cdk-overlay-container` e `.cdk-overlay-pane` com `z-index: 100000` (as regras que estavam no CSS do dropdown não valiam por causa do encapsulamento).
+
 ## [0.8.1] — 2026-11-28
 
 ### Adicionado

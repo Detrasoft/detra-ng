@@ -40,6 +40,10 @@ export { TabComponent } from './tabbar/tab.component';
 export {
   DatepickerComponent,
   type DatepickerLocale,
+  type DateRangeValue,
+  type DatepickerSelectionMode,
+  type CalendarDay,
+  type CalendarMonthGrid,
   DATEPICKER_LOCALE_PT_BR,
   DATEPICKER_LOCALE_EN,
 } from './datepicker/datepicker.component';

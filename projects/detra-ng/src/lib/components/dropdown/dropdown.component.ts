@@ -89,6 +89,11 @@ import { DS_SKELETON_HOST, DsSkeletonDirective } from '../skeleton/skeleton.dire
                 ></ng-container>
               </ng-container>
               <span class="ds-dropdown__value-text">{{ getDisplayValue() }}</span>
+              <span
+                *ngIf="multiple && selectedCount > 1"
+                class="ds-dropdown__more"
+                [attr.aria-label]="'+' + (selectedCount - 1) + ' selecionados'"
+              >+{{ selectedCount - 1 }}</span>
             </ng-template>
           </span>
 
@@ -145,6 +150,8 @@ import { DS_SKELETON_HOST, DsSkeletonDirective } from '../skeleton/skeleton.dire
         class="ds-dropdown__panel"
         [id]="panelId"
         role="listbox"
+        [class.ds-dropdown__panel--multiple]="multiple"
+        [attr.aria-multiselectable]="multiple ? 'true' : null"
         [attr.aria-label]="label || 'Opções'"
       >
         <!-- Filter Header -->
@@ -178,6 +185,19 @@ import { DS_SKELETON_HOST, DsSkeletonDirective } from '../skeleton/skeleton.dire
           </div>
         </div>
 
+        <!-- Ações do modo múltiplo -->
+        <div *ngIf="multiple && selectedCount > 0" class="ds-dropdown__multi-bar">
+          <span class="ds-dropdown__multi-count">{{ selectedCount }} {{ selectedCount === 1 ? selectedSingularLabel : selectedPluralLabel }}</span>
+          <button
+            type="button"
+            class="ds-dropdown__multi-clear"
+            data-testid="ds-dropdown-clear"
+            (click)="clearSelection($event)"
+          >
+            {{ clearLabel }}
+          </button>
+        </div>
+
         <!-- Items -->
         <button
           *ngFor="let item of filteredOptions; let i = index; trackBy: trackByFn"
@@ -191,6 +211,16 @@ import { DS_SKELETON_HOST, DsSkeletonDirective } from '../skeleton/skeleton.dire
           (click)="selectItem(item, $event)"
           (mouseenter)="activeIndex = i"
         >
+          <span
+            *ngIf="multiple"
+            class="ds-dropdown__check"
+            [class.ds-dropdown__check--on]="isSelected(item)"
+            aria-hidden="true"
+          >
+            <svg *ngIf="isSelected(item)" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
           <!-- Custom template or default label -->
           <ng-container *ngIf="itemTemplate; else defaultItemTpl">
             <ng-container
@@ -240,6 +270,14 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
   @Input() filterBy = '';
   @Input() filterPlaceholder = 'Buscar...';
   @Input() emptyFilterMessage = 'Nenhum resultado encontrado.';
+  /**
+   * Seleção múltipla: o valor vira um array (`[]` quando vazio), cada clique alterna o item
+   * e o painel continua aberto. O botão mostra o 1º rótulo + `+N`.
+   */
+  @Input() multiple = false;
+  @Input() clearLabel = 'Limpar';
+  @Input() selectedSingularLabel = 'selecionado';
+  @Input() selectedPluralLabel = 'selecionados';
 
   /* ── Outputs ── */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -276,7 +314,11 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   writeValue(value: any): void {
-    this.value = value ?? null;
+    if (this.multiple) {
+      this.value = Array.isArray(value) ? [...value] : value == null ? [] : [value];
+    } else {
+      this.value = value ?? null;
+    }
     this.cdr.markForCheck();
   }
 
@@ -305,12 +347,34 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
      ══════════════════════════════════════════ */
 
   get hasValue(): boolean {
+    if (this.multiple) return this.selectedValues.length > 0;
     return this.value != null;
+  }
+
+  /** Valores selecionados no modo múltiplo (sempre array). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  get selectedValues(): any[] {
+    if (Array.isArray(this.value)) return this.value;
+    return this.value == null ? [] : [this.value];
+  }
+
+  get selectedCount(): number {
+    return this.multiple ? this.selectedValues.length : this.hasValue ? 1 : 0;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   getSelectedItem(): any {
+    if (this.multiple) {
+      const first = this.selectedValues[0];
+      return first == null ? null : this.findMatchingItem(first) || first;
+    }
     return this.findMatchingItem(this.value) || this.value;
+  }
+
+  /** Itens (opções) selecionados, na ordem da seleção. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  getSelectedItems(): any[] {
+    return this.selectedValues.map((v) => this.findMatchingItem(v) || v);
   }
 
   getDisplayValue(): string {
@@ -470,12 +534,7 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
         event.preventDefault();
         this.openPanel();
 
-        if (this.hasValue) {
-          const match = this.findMatchingItem(this.value);
-          this.activeIndex = match ? this.filteredOptions.indexOf(match) : 0;
-        } else {
-          this.activeIndex = 0;
-        }
+        this.activeIndex = Math.max(0, this.firstSelectedIndex());
       }
       return;
     }
@@ -522,8 +581,7 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
     } else {
       this.openPanel();
       if (this.hasValue) {
-        const match = this.findMatchingItem(this.value);
-        this.activeIndex = match ? this.filteredOptions.indexOf(match) : 0;
+        this.activeIndex = Math.max(0, this.firstSelectedIndex());
         setTimeout(() => this.scrollToActive(), 50);
       } else {
         this.activeIndex = -1;
@@ -537,6 +595,10 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
   selectItem(item: any, event?: Event): void {
     event?.stopPropagation();
     const val = this.optionValue ? this.resolveField(item, this.optionValue) : item;
+    if (this.multiple) {
+      this.toggleValue(val);
+      return;
+    }
     this.value = val;
     this.onChangeFn(val);
     this.onChange.emit(val);
@@ -546,8 +608,58 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   isSelected(item: any): boolean {
+    if (this.multiple) {
+      const val = this.optionValue ? this.resolveField(item, this.optionValue) : item;
+      return this.selectedValues.some((v) => this.sameValue(v, val));
+    }
     const match = this.findMatchingItem(this.value);
     return item === match;
+  }
+
+  /** Limpa a seleção (modo múltiplo: `[]`; simples: `null`). */
+  clearSelection(event?: Event): void {
+    event?.stopPropagation();
+    const next = this.multiple ? [] : null;
+    this.value = next;
+    this.onChangeFn(next);
+    this.onChange.emit(next);
+    this.onTouchedFn();
+    this.cdr.markForCheck();
+    this.overlayRef?.updatePosition();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private toggleValue(val: any): void {
+    const current = this.selectedValues;
+    const exists = current.some((v) => this.sameValue(v, val));
+    const next = exists ? current.filter((v) => !this.sameValue(v, val)) : [...current, val];
+    this.value = next;
+    this.onChangeFn(next);
+    this.onChange.emit(next);
+    this.onTouchedFn();
+    this.cdr.markForCheck();
+    // Painel continua aberto; a barra "Limpar" pode mudar a altura.
+    setTimeout(() => this.overlayRef?.updatePosition());
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private sameValue(a: any, b: any): boolean {
+    if (a === b) return true;
+    if (a && b && typeof a === 'object' && typeof b === 'object' && a.id !== undefined) {
+      return a.id === b.id;
+    }
+    return false;
+  }
+
+  private firstSelectedIndex(): number {
+    if (!this.hasValue) return -1;
+    const opts = this.filteredOptions;
+    if (this.multiple) {
+      const idx = opts.findIndex((o) => this.isSelected(o));
+      return idx;
+    }
+    const match = this.findMatchingItem(this.value);
+    return match ? opts.indexOf(match) : -1;
   }
 
   /* ══════════════════════════════════════════
@@ -584,6 +696,7 @@ export class DropdownComponent implements ControlValueAccessor, OnDestroy {
       width: this.originRef.nativeElement.offsetWidth,
       hasBackdrop: true,
       backdropClass: 'cdk-overlay-transparent-backdrop',
+      disposeOnNavigation: false,
     });
 
     const portal = new TemplatePortal(this.panelTemplate, this.vcr);

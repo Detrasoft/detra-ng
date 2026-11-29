@@ -353,3 +353,74 @@
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--ds-dropdown-dot-ring, rgba(255, 255, 255, 0.6));
 }
+
+/* ══════════════════════════════════════════
+   Modo múltiplo ([multiple]="true")
+   ══════════════════════════════════════════ */
+.ds-dropdown__more {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-full, 9999px);
+  background: var(--ds-dropdown-badge-bg, rgba(36, 91, 235, 0.14));
+  color: var(--ds-dropdown-badge-text, var(--color-primary-600, #245beb));
+  font-size: var(--text-xs, 12px);
+  font-weight: var(--font-semibold, 600);
+  line-height: 1;
+}
+
+.ds-dropdown__multi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  padding: 6px var(--space-3, 12px);
+  background: var(--dropdown-bg, #ffffff);
+  border-bottom: 1px solid var(--dropdown-border, rgba(75, 61, 134, 0.18));
+  font-size: var(--text-xs, 12px);
+  color: var(--color-text-muted);
+}
+
+.ds-dropdown__multi-clear {
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm, 6px);
+  color: var(--ds-dropdown-clear-text, var(--color-primary-600, #245beb));
+  font: inherit;
+  font-weight: var(--font-semibold, 600);
+  cursor: pointer;
+}
+
+.ds-dropdown__multi-clear:hover {
+  background: var(--dropdown-item-hover, #f5f2fc);
+}
+
+.ds-dropdown__check {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ds-dropdown-check-border, var(--input-border, rgba(100, 116, 139, 0.6)));
+  background: transparent;
+  color: #ffffff;
+  transition:
+    background-color var(--transition-fast, 150ms),
+    border-color var(--transition-fast, 150ms);
+}
+
+.ds-dropdown__check--on {
+  background: var(--ds-dropdown-check-bg, var(--color-primary-600, #245beb));
+  border-color: var(--ds-dropdown-check-bg, var(--color-primary-600, #245beb));
+}
+
+.ds-dropdown__item--active .ds-dropdown__check:not(.ds-dropdown__check--on) {
+  border-color: currentColor;
+}
