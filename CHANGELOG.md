@@ -5,6 +5,14 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.10.0] — 2026-11-30
+
+### Adicionado
+
+- **`ds-list` itens por página**: seletor no rodapé com `[pageSizeOptions]` (padrão `10, 25, 50, 100`; `[]` esconde) e rótulo `pageSizeLabel` ("Por página"). A escolha é salva no `localStorage` **por grid** (chave `ds-list-page-size-<listId>`) e restaurada ao voltar à tela; sem `listId` fica só em memória. Trocar o tamanho volta para a página 1 e emite `(pageSizeChange)`; na paginação no servidor o valor restaurado também é emitido para o consumidor refazer a busca.
+- Helpers exportados `DS_LIST_PAGE_SIZE_OPTIONS`, `readDsListPageSize(listId, fallback?)` e `writeDsListPageSize(listId, size)` para quem busca a 1ª página no servidor antes de a grid existir.
+- O rodapé de paginação aparece também com uma página só quando o total passa da menor opção, para dar acesso ao seletor.
+
 ## [0.9.0] — 2026-11-29
 
 ### Adicionado

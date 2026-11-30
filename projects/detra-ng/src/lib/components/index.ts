@@ -20,7 +20,7 @@ export { ErrorPanelComponent } from './error-panel/error-panel.component';
 export type { ApiFieldError, ApiValidationError } from './error-panel/error-panel.component';
 
 // Lists & trees
-export { ListComponent } from './list/list.component';
+export { ListComponent, DS_LIST_PAGE_SIZE_OPTIONS, readDsListPageSize, writeDsListPageSize } from './list/list.component';
 export { ListColumnDirective } from './list/list-column.directive';
 export { TreeComponent, type TreeNode } from './tree/tree.component';
 export { OrganizationChartComponent } from './organization-chart/organization-chart.component';

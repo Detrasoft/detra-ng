@@ -27,6 +27,41 @@ import { Subscription } from 'rxjs';
 import { ListColumnDirective } from './list-column.directive';
 import { DS_SKELETON_HOST, DS_SKELETON_ROWS, DsSkeletonDirective } from '../skeleton/skeleton.directive';
 
+/** Opções padrão de itens por página de toda grid ds-list. */
+export const DS_LIST_PAGE_SIZE_OPTIONS: readonly number[] = [10, 25, 50, 100];
+
+function pageSizeStorageKey(listId: string): string {
+  return `ds-list-page-size-${listId}`;
+}
+
+/**
+ * Itens por página salvos no navegador para a grid `listId` (um valor por grid), ou `fallback`.
+ * Útil em paginação no servidor para já buscar a primeira página com o tamanho preferido.
+ */
+export function readDsListPageSize(
+  listId: string | null | undefined,
+  fallback = DS_LIST_PAGE_SIZE_OPTIONS[0],
+  options: readonly number[] = DS_LIST_PAGE_SIZE_OPTIONS,
+): number {
+  if (!listId) return fallback;
+  try {
+    const saved = Number(localStorage.getItem(pageSizeStorageKey(listId)));
+    return Number.isInteger(saved) && saved > 0 && (!options.length || options.includes(saved)) ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Grava a preferência de itens por página da grid `listId`. */
+export function writeDsListPageSize(listId: string | null | undefined, size: number): void {
+  if (!listId) return;
+  try {
+    localStorage.setItem(pageSizeStorageKey(listId), String(size));
+  } catch {
+    // localStorage indisponível (modo privado, bloqueio): segue só em memória.
+  }
+}
+
 @Component({
   selector: 'ds-list',
   hostDirectives: [DS_SKELETON_HOST],
@@ -307,13 +342,25 @@ import { DS_SKELETON_HOST, DS_SKELETON_ROWS, DsSkeletonDirective } from '../skel
       </table>
 
       <!-- Desktop Pagination -->
-      <div *ngIf="totalPages > 1" class="ds-list__pagination">
+      <div *ngIf="showPagination" class="ds-list__pagination">
         <span class="ds-list__pagination-info">
           Exibindo {{ paginationStart }}–{{ paginationEnd }} de
           {{ serverPagination ? totalRecords : data.length }}
         </span>
 
-        <div class="ds-list__pagination-controls">
+        <label *ngIf="pageSizeOptions.length" class="ds-list__page-size">
+          <span class="ds-list__page-size-label">{{ pageSizeLabel }}</span>
+          <select
+            class="ds-list__page-size-select"
+            [value]="pageSize"
+            (change)="changePageSize(+$any($event.target).value)"
+            [attr.aria-label]="pageSizeLabel"
+          >
+            <option *ngFor="let size of pageSizeOptions" [value]="size" [selected]="size === pageSize">{{ size }}</option>
+          </select>
+        </label>
+
+        <div *ngIf="totalPages > 1" class="ds-list__pagination-controls">
           <button
             class="ds-list__page-btn"
             [disabled]="currentPage === 1"
@@ -570,6 +617,12 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   @Input() data: any[] = [];
   @Input() pageSize = 10;
+  /**
+   * Opções de itens por página exibidas no rodapé (padrão 10, 25, 50 e 100). `[]` esconde o seletor.
+   * Com `listId`, a escolha fica salva no navegador por grid e é restaurada ao voltar à tela.
+   */
+  @Input() pageSizeOptions: readonly number[] = DS_LIST_PAGE_SIZE_OPTIONS;
+  @Input() pageSizeLabel = 'Por página';
   @Input() trackByKey = 'id';
   @Input() emptyMessage = 'Nenhum registro encontrado.';
   @Input() actionsLabel = 'Ações';
@@ -617,6 +670,8 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   @Output() rowClick = new EventEmitter<any>();
   @Output() pageChange = new EventEmitter<number>();
+  /** Novo tamanho de página escolhido (ou restaurado do navegador); a página volta para 1. */
+  @Output() pageSizeChange = new EventEmitter<number>();
   @Output() sortChange = new EventEmitter<{ key: string; order: 'asc' | 'desc' }>();
   @Output() maximizeChange = new EventEmitter<boolean>();
 
@@ -650,6 +705,9 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   // ── Lifecycle ──
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['listId'] && this.listId) {
+      this.restorePageSize();
+    }
     if (changes['data']) {
       if (!this.serverPagination) {
         this.currentPage = 1;
@@ -886,6 +944,34 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
     if (current < total - 2) pages.push(-1);
     pages.push(total);
     return pages;
+  }
+
+  /** Rodapé aparece com mais de uma página ou quando dá para escolher outro tamanho de página. */
+  get showPagination(): boolean {
+    if (this.totalPages > 1) return true;
+    if (!this.pageSizeOptions.length) return false;
+    const total = this.serverPagination ? this.totalRecords || 0 : this.data.length;
+    return total > Math.min(...this.pageSizeOptions);
+  }
+
+  changePageSize(size: number): void {
+    if (!Number.isInteger(size) || size <= 0 || size === this.pageSize) return;
+    this.pageSize = size;
+    this.currentPage = 1;
+    this.mobileLoadedCount = size;
+    writeDsListPageSize(this.listId, size);
+    this.pageSizeChange.emit(size);
+    this.cdr.markForCheck();
+  }
+
+  private restorePageSize(): void {
+    const saved = readDsListPageSize(this.listId, this.pageSize, this.pageSizeOptions);
+    if (saved === this.pageSize) return;
+    this.pageSize = saved;
+    this.currentPage = 1;
+    this.mobileLoadedCount = saved;
+    // Na paginação no servidor quem busca é o consumidor: avisa fora do ciclo de detecção atual.
+    Promise.resolve().then(() => this.pageSizeChange.emit(saved));
   }
 
   get hasRowClick(): boolean {
