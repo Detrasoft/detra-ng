@@ -5,6 +5,18 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.10.1] — 2026-11-30
+
+### Corrigido
+
+- **`ds-md-editor` — Checklist**: cada item é um bloco próprio (`div.md-check-item` com a caixa fora do fluxo). Enter cria um item novo (no meio do texto, o resto desce), Enter em item vazio sai da lista, Backspace no início devolve o item a parágrafo e junta com o anterior, Delete no fim puxa o próximo. Marcar/desmarcar salva também nos itens vindos do Markdown; `- [ ]` vazio sobrevive ao salvar; no modo leitura a caixa não muda.
+- **`ds-md-editor` — botão Checklist**: converte todas as linhas da seleção (parágrafos ou trechos entre `<br>`); se todas já são itens, voltam a parágrafo. Títulos, listas, código e tabelas no meio ficam como estão.
+- **`ds-md-editor` — Negrito/Itálico sem seleção**: o botão acende com o estado de digitação do navegador; o espaço antes/depois do trecho fica fora das marcas (`abc **forte**`, não `abc**forte**`).
+
+### Adicionado
+
+- **`ds-md-editor` — imagem em tela cheia**: pinça (até 5×), duplo toque/duplo clique (1× ↔ 2,5×), roda/pinça do trackpad e arrastar quando ampliada, sem sair da tela. Toque simples sem zoom fecha; ampliada, só o X.
+
 ## [0.10.0] — 2026-11-30
 
 ### Adicionado

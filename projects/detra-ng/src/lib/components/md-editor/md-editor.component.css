@@ -725,18 +725,24 @@
 }
 
 :host ::ng-deep .editor-area .md-check-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  position: relative;
   margin: 4px 0;
-  user-select: none;
+  padding-left: 26px;
+  min-height: 1.5em;
 }
 
-:host ::ng-deep .editor-area .md-check-item input[type='checkbox'] {
-  accent-color: var(--color-primary-500, #3b82f6);
-  width: 15px;
-  height: 15px;
+/* A caixa fica fora do fluxo: o texto do item quebra linha alinhado e nada vira coluna ao lado dela. */
+:host ::ng-deep .editor-area .md-check-item > input[type='checkbox'] {
+  position: absolute;
+  left: 0;
+  top: 0.2em;
+  margin: 0;
+  width: 16px;
+  height: 16px;
   cursor: pointer;
+  accent-color: var(--color-primary-500, #3b82f6);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 :host ::ng-deep .editor-area hr {

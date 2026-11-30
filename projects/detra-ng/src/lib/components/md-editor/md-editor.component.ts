@@ -354,6 +354,7 @@ const COLOR_SENTINEL = '#010203';
           [style.min-height]="minHeight"
           (focus)="onEditorFocus()"
           (input)="onEditorInput()"
+          (change)="onCheckToggle($event)"
           (click)="onEditorClick($event)"
           (blur)="onEditorBlur()"
           (paste)="onEditorPaste($event)"
@@ -629,9 +630,12 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       return found && found !== area && area.contains(found) ? found : null;
     };
     const blockEl = inside('h1, h2, h3, h4, h5, h6');
+    // Com o cursor parado, negrito/itálico valem para o que vier a ser digitado: o estado é do navegador.
+    // Onde o próprio bloco já é negrito ou itálico pelo estilo, vale só a marcação.
+    const typing = selection.isCollapsed;
     const next: MdActiveFormat = {
-      bold: !!inside('strong, b'),
-      italic: !!inside('em, i:not([class*="fa-"])'),
+      bold: typing && !blockEl && !inside('th') ? this.commandState('bold') : !!inside('strong, b'),
+      italic: typing && !inside('blockquote') ? this.commandState('italic') : !!inside('em, i:not([class*="fa-"])'),
       underline: !!inside('u') || this.commandState('underline'),
       strike: !!inside('del, s, strike') || this.commandState('strikeThrough'),
       code: !!inside('code') && !inside('pre'),
@@ -817,6 +821,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   onEditorInput(): void {
     if (!this.editorArea) return;
+    this.tidyChecks();
     this.adoptRawImages();
     this.hydrateImages();
     const md = this.htmlToMarkdown(this.editorArea.nativeElement);
@@ -898,6 +903,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   }
 
   onEditorBeforeInput(event: InputEvent): void {
+    if (this.onCheckBeforeInput(event)) return;
     // Teclados do Android que inserem imagem (GIF/figurinha/área de transferência) mandam o arquivo aqui.
     const files = imageFiles(event.dataTransfer);
     if (!files.length || !this.imageUpload || this.disabled) return;
@@ -1410,9 +1416,14 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') this.closeLightbox();
     };
-    box.addEventListener('click', () => this.closeLightbox());
+    close.addEventListener('click', (e) => { e.stopPropagation(); this.closeLightbox(); });
+    // Pinça, duplo toque, roda e arrastar ampliam a imagem; um toque fora do zoom fecha.
+    const offZoom = attachImageZoom(box, big, () => this.closeLightbox());
     document.addEventListener('keydown', onKey, true);
-    (box as HTMLElement & { _off?: () => void })._off = () => document.removeEventListener('keydown', onKey, true);
+    (box as HTMLElement & { _off?: () => void })._off = () => {
+      document.removeEventListener('keydown', onKey, true);
+      offZoom();
+    };
     document.body.appendChild(box);
     requestAnimationFrame(() => box.classList.add('is-open'));
     this.lightbox = box;
@@ -1958,23 +1969,267 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     this.onEditorInput();
   }
 
+  // ─────────────── Checklist ───────────────
+  // Cada item é um bloco próprio: <div class="md-check-item"><input type="checkbox">texto…</div>.
+  // Enter e apagar nas bordas do item são tratados aqui (no `beforeinput`, que também chega dos
+  // teclados virtuais), porque o padrão do navegador quebra o item por dentro.
+
+  /**
+   * Botão Checklist: cada linha da seleção (ou só a do cursor) vira item. Se todas já são itens, voltam a
+   * ser parágrafos. Títulos, listas, código e tabelas no meio da seleção ficam como estão.
+   */
   insertChecklist(): void {
     this.focusEditor();
-    const checkItem = document.createElement('div');
-    checkItem.className = 'md-check-item';
-
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.addEventListener('change', () => this.onEditorInput());
-
-    const span = document.createElement('span');
-    span.textContent = ' Novo item';
-
-    checkItem.appendChild(cb);
-    checkItem.appendChild(span);
-
-    this.insertNodeAtSelection(checkItem);
+    const area = this.editorArea?.nativeElement;
+    if (!area) return;
+    const range = this.currentRange();
+    // Lido antes de mexer no DOM: mover os nós encolhe o range.
+    const caretOnly = !range || range.collapsed;
+    const lines = range ? this.linesIn(range) : [];
+    if (!lines.length) {
+      // Cursor fora de uma linha comum (título, tabela…) ou nota vazia: item novo logo depois.
+      const item = createCheckItem();
+      const block = range ? this.topBlock(range.startContainer) : null;
+      if (block) block.after(item);
+      else area.appendChild(item);
+      fillBlank(item);
+      this.caretTo(item);
+    } else {
+      const undo = lines.every((line) => line.length === 1 && isCheckElement(line[0]));
+      const blocks = lines.map((line) => undo ? this.checkToParagraph(line[0] as HTMLElement) : this.lineToCheck(line));
+      if (caretOnly || blocks.length === 1) {
+        this.caretTo(blocks[0], !undo);
+      } else {
+        // A seleção continua nas mesmas linhas: dá para desfazer com outro toque.
+        const selection = document.createRange();
+        selection.setStartBefore(blocks[0]);
+        selection.setEndAfter(blocks[blocks.length - 1]);
+        this.select(selection);
+      }
+    }
     this.onEditorInput();
+  }
+
+  /**
+   * Linhas que a seleção toca, na ordem: um item ou um parágrafo inteiro, ou cada trecho entre <br>
+   * (parágrafo com quebras simples ou texto solto na raiz da nota).
+   */
+  private linesIn(range: Range): Node[][] {
+    const area = this.editorArea.nativeElement;
+    const first = this.topNode(range.startContainer, range.startOffset);
+    const last = this.topNode(range.endContainer, range.endOffset, range.collapsed ? undefined : true);
+    if (!first || !last) return [];
+    const lines: Node[][] = [];
+    let run: Node[] = [];
+    const flush = () => {
+      if (run.some((n) => (n.textContent || '').trim() || (n as Element).querySelector?.('img'))) lines.push(run);
+      run = [];
+    };
+    const take = (node: Node) => (node.nodeName === 'BR' ? flush() : run.push(node));
+    for (let node: Node | null = first; node; node = node.nextSibling) {
+      if (node.parentNode !== area) break;
+      if (node.nodeType === Node.ELEMENT_NODE && this.isBlockElement(node)) {
+        flush();
+        const el = node as HTMLElement;
+        if (isCheckElement(el)) lines.push([el]);
+        else if (isPlainBlock(el)) {
+          // Parágrafo com quebras simples: só os trechos que a seleção toca.
+          if (!el.querySelector(':scope > br')) lines.push([el]);
+          else lines.push(...splitAtBreaks(el).filter((part) => part.some((n) => range.intersectsNode(n))));
+        }
+      } else {
+        take(node);
+      }
+      if (node === last) break;
+    }
+    flush();
+    return lines;
+  }
+
+  /** Filho direto da área que contém o ponto (no fim de uma seleção, o nó antes do ponto). */
+  private topNode(container: Node, offset: number, isEnd?: boolean): Node | null {
+    const area = this.editorArea.nativeElement;
+    let node: Node | null = container;
+    if (container === area) {
+      const index = isEnd ? Math.max(0, offset - 1) : Math.min(offset, area.childNodes.length - 1);
+      return area.childNodes[index] ?? null;
+    }
+    while (node && node.parentNode !== area) node = node.parentNode;
+    return node;
+  }
+
+  /** Transforma uma linha (bloco inteiro ou trecho de nós) em item, no mesmo lugar. */
+  private lineToCheck(line: Node[]): HTMLElement {
+    const head = line[0] as HTMLElement;
+    if (line.length === 1 && isCheckElement(head)) return head;
+    const item = createCheckItem();
+    if (line.length === 1 && head.nodeType === Node.ELEMENT_NODE && isPlainBlock(head)) {
+      item.append(...Array.from(head.childNodes));
+      head.replaceWith(item);
+    } else {
+      // Trecho solto: o <br> que o separava da próxima linha sobra e sai junto.
+      const next = line[line.length - 1].nextSibling;
+      head.before(item);
+      item.append(...line);
+      if (next?.nodeName === 'BR') next.remove();
+      const parent = item.parentElement;
+      // Trecho que estava dentro de um parágrafo: o item sobe para a raiz, dividindo o parágrafo.
+      if (parent && parent !== this.editorArea.nativeElement) liftOut(item, parent);
+    }
+    fillBlank(item);
+    return item;
+  }
+
+  /** Marcar/desmarcar salva na hora; no modo leitura a caixa não muda. */
+  onCheckToggle(event: Event): void {
+    const box = event.target as HTMLInputElement | null;
+    if (!box?.matches?.('.md-check-item > input[type="checkbox"]')) return;
+    if (this.disabled) box.checked = !box.checked;
+    else this.onEditorInput();
+  }
+
+  private onCheckBeforeInput(event: InputEvent): boolean {
+    const type = event.inputType;
+    const enter = type === 'insertParagraph' || type === 'insertLineBreak';
+    const backward = type === 'deleteContentBackward';
+    if (!enter && !backward && type !== 'deleteContentForward') return false;
+    const range = this.currentRange();
+    if (!range) return false;
+    const item = this.checkItemAt(range.startContainer);
+    if (enter) {
+      // Seleção que sai do item: fica com o navegador (o `tidyChecks` arruma o que sobrar).
+      if (!item || !item.contains(range.endContainer)) return false;
+      event.preventDefault();
+      this.splitCheckItem(item, range);
+    } else {
+      if (!range.collapsed || !this.deleteAtCheckEdge(item, range, backward)) return false;
+      event.preventDefault();
+    }
+    this.onEditorInput();
+    return true;
+  }
+
+  /** Enter: item vazio sai da lista; senão o texto depois do cursor desce para um item novo. */
+  private splitCheckItem(item: HTMLElement, range: Range): void {
+    if (isBlank(item)) {
+      this.checkToParagraph(item);
+      return;
+    }
+    range.deleteContents();
+    const box = checkBoxOf(item);
+    if (box && range.comparePoint(box, 0) > 0) range.setStartAfter(box);
+    range.setEnd(item, item.childNodes.length);
+    const next = createCheckItem();
+    next.append(range.extractContents());
+    fillBlank(item);
+    fillBlank(next);
+    item.after(next);
+    this.caretTo(next);
+  }
+
+  /**
+   * Apagar nas bordas: Backspace no início do item o devolve a parágrafo; nos encontros entre um item
+   * e o bloco vizinho, os dois se juntam (sem levar a caixa de um para dentro do outro).
+   */
+  private deleteAtCheckEdge(item: HTMLElement | null, range: Range, backward: boolean): boolean {
+    const block = item ?? this.topBlock(range.startContainer);
+    if (!block || !(item || isPlainBlock(block))) return false;
+    const leaving = !!item && backward;
+    const other = (backward ? block.previousElementSibling : block.nextElementSibling) as HTMLElement | null;
+    const joinable = !!other && (isCheckItem(other) || (!!item && isPlainBlock(other)));
+    // A conferência da borda (a parte cara) só roda quando há o que fazer com ela.
+    if (!(leaving || joinable) || !caretAtEdge(block, range, backward)) return false;
+    if (leaving) this.checkToParagraph(block);
+    else this.joinBlocks(backward ? other! : block, backward ? block : other!);
+    return true;
+  }
+
+  /** Leva o conteúdo de `source` para o fim de `target` e deixa o cursor na emenda. */
+  private joinBlocks(target: HTMLElement, source: HTMLElement): void {
+    if (isBlank(target)) target.querySelectorAll(':scope > br').forEach((br) => br.remove());
+    const seam = target.lastChild;
+    checkBoxOf(source)?.remove();
+    if (!isBlank(source)) target.append(...Array.from(source.childNodes));
+    source.remove();
+    fillBlank(target);
+    const range = document.createRange();
+    if (seam) range.setStartAfter(seam);
+    else range.setStart(target, 0);
+    this.select(range);
+  }
+
+  private checkToParagraph(item: HTMLElement): HTMLElement {
+    const p = document.createElement('p');
+    checkBoxOf(item)?.remove();
+    p.append(...Array.from(item.childNodes));
+    fillBlank(p);
+    item.replaceWith(p);
+    this.caretTo(p);
+    return p;
+  }
+
+  /**
+   * Conserta o que o navegador deixa para trás (apagar uma seleção que cruza itens, teclado que não
+   * deixa cancelar a tecla): item sem caixa volta a ser parágrafo; caixa ou item dentro de outro item sai.
+   */
+  private tidyChecks(): void {
+    const area = this.editorArea.nativeElement;
+    const items = area.getElementsByClassName('md-check-item');
+    if (!items.length) return;
+    const selection = window.getSelection();
+    const node = selection?.anchorNode ?? null;
+    const offset = selection?.anchorOffset ?? 0;
+    let touched = false;
+    for (const item of Array.from(items) as HTMLElement[]) {
+      const box = checkBoxOf(item);
+      if (box && item.getElementsByTagName('input').length === 1 && !item.getElementsByClassName('md-check-item').length) continue;
+      touched = true;
+      item.querySelectorAll<HTMLElement>('.md-check-item').forEach((inner) => inner.replaceWith(...Array.from(inner.childNodes)));
+      item.querySelectorAll('input[type="checkbox"]').forEach((extra) => { if (extra !== box) extra.remove(); });
+      if (!box) {
+        const p = document.createElement('p');
+        p.append(...Array.from(item.childNodes));
+        fillBlank(p);
+        item.replaceWith(p);
+      }
+    }
+    // Os nós mudaram de lugar: o cursor volta para onde estava.
+    if (touched && node?.isConnected && area.contains(node) && node.nodeType === Node.TEXT_NODE) {
+      selection?.collapse(node, Math.min(offset, node.textContent?.length ?? 0));
+    }
+  }
+
+  private checkItemAt(node: Node | null): HTMLElement | null {
+    const item = elementOf(node)?.closest<HTMLElement>('.md-check-item') ?? null;
+    return item && this.editorArea.nativeElement.contains(item) ? item : null;
+  }
+
+  /** Bloco de primeiro nível da nota que contém o nó. */
+  private topBlock(node: Node | null): HTMLElement | null {
+    const area = this.editorArea.nativeElement;
+    let current = node;
+    while (current && current.parentNode !== area) current = current.parentNode;
+    return current instanceof HTMLElement ? current : null;
+  }
+
+  /** Cursor no começo do bloco (num item, logo depois da caixa) ou, com `atEnd`, no fim do texto. */
+  private caretTo(block: HTMLElement, atEnd = false): void {
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    if (atEnd && !isBlank(block)) {
+      range.collapse(false);
+    } else {
+      const box = checkBoxOf(block);
+      if (box) range.setStartAfter(box);
+      range.collapse(true);
+    }
+    this.select(range);
+  }
+
+  private select(range: Range): void {
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
   }
 
   toggleTableMenu(): void {
@@ -2178,14 +2433,9 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       );
     }
 
-    // 8. Checklists interativas
-    html = html.replace(
-      /^- \[x\] (.+)$/gm,
-      '<div class="md-check-item"><input type="checkbox" checked> <span>$1</span></div>'
-    );
-    html = html.replace(
-      /^- \[ \] (.+)$/gm,
-      '<div class="md-check-item"><input type="checkbox"> <span>$1</span></div>'
+    // 8. Checklists interativas (o item pode estar vazio: "- [ ]")
+    html = html.replace(/^- \[([ xX])\](?: (.*))?$/gm, (_m, mark: string, text?: string) =>
+      `<div class="md-check-item"><input type="checkbox" contenteditable="false"${mark === ' ' ? '' : ' checked'}>${text?.trim() ? text : '<br>'}</div>`
     );
 
     // 9. Listas simples e ordenadas
@@ -2411,13 +2661,11 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     switch (tag) {
       case 'strong':
       case 'b': {
-        const content = getChildrenMd().trim();
-        return content ? `**${content}**` : '';
+        return wrapInline(getChildrenMd(), '**', '**');
       }
       case 'em':
       case 'i': {
-        const content = getChildrenMd().trim();
-        return content ? `*${content}*` : '';
+        return wrapInline(getChildrenMd(), '*', '*');
       }
       case 'u': {
         return wrapInline(getChildrenMd(), '<u>', '</u>');
@@ -2442,8 +2690,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       case 'del':
       case 's':
       case 'strike': {
-        const content = getChildrenMd().trim();
-        return content ? `~~${content}~~` : '';
+        return wrapInline(getChildrenMd(), '~~', '~~');
       }
       case 'code': {
         if (el.parentElement?.tagName.toLowerCase() === 'pre') {
@@ -2730,6 +2977,223 @@ function elementOf(node: Node | null): Element | null {
   return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
 }
 
+/**
+ * Zoom da imagem em tela cheia (lightbox): pinça com dois dedos, duplo toque/duplo clique (1× ↔ 2,5×),
+ * roda do mouse ou pinça do trackpad, e arrastar quando ampliada. A imagem nunca sai da tela: nas bordas
+ * ela para; menor que a tela, fica centrada. Um toque simples sem zoom chama `onTap` (fechar).
+ * Só pointer events e um transform por quadro: leve em aparelhos lentos. Devolve a função que desliga tudo.
+ */
+function attachImageZoom(box: HTMLElement, img: HTMLImageElement, onTap: () => void): () => void {
+  const MAX = 5;
+  const DOUBLE = 2.5;
+  const TAP_MS = 260;
+  const pointers = new Map<number, { x: number; y: number }>();
+  let scale = 1;
+  let x = 0;
+  let y = 0;
+  let frame = 0;
+  let moved = false;
+  let start = { x: 0, y: 0 };
+  let gesture: { scale: number; x: number; y: number; dist: number; mid: { x: number; y: number } } | null = null;
+  let lastTap = 0;
+  let tapTimer = 0;
+
+  box.style.touchAction = 'none';
+  img.style.transformOrigin = '0 0';
+  img.draggable = false;
+
+  /** Retângulo da imagem sem zoom (o transform é translate + scale com origem no canto). */
+  const base = () => {
+    const r = img.getBoundingClientRect();
+    return { left: r.left - x, top: r.top - y, width: r.width / scale, height: r.height / scale };
+  };
+  const clampAxis = (offset: number, size: number, start: number, view: number) => {
+    const scaled = size * scale;
+    if (scaled <= view) return (size - scaled) / 2;
+    return Math.min(-start, Math.max(view - scaled - start, offset));
+  };
+  const render = (animate = false) => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      img.style.transition = animate ? 'transform .24s cubic-bezier(.32,.72,0,1)' : 'none';
+      img.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+      box.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
+    });
+  };
+  /** Zoom em volta de um ponto da tela, que fica parado sob o dedo/cursor. */
+  const zoomAt = (next: number, px: number, py: number, from = { scale, x, y }, b = base()) => {
+    const ratio = next / from.scale;
+    scale = next;
+    x = px - b.left - (px - b.left - from.x) * ratio;
+    y = py - b.top - (py - b.top - from.y) * ratio;
+  };
+  const settle = (animate: boolean) => {
+    if (scale < 1) scale = 1;
+    const b = base();
+    x = clampAxis(x, b.width, b.left, window.innerWidth);
+    y = clampAxis(y, b.height, b.top, window.innerHeight);
+    render(animate);
+  };
+  const spread = () => {
+    const [a, b] = [...pointers.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+
+  const onDown = (e: PointerEvent) => {
+    if ((e.target as Element).closest('button')) return;
+    try { box.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto: segue sem captura */ }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) { moved = false; start = { x: e.clientX, y: e.clientY }; }
+    if (pointers.size === 2) gesture = { scale, x, y, ...spread() };
+  };
+  const onMove = (e: PointerEvent) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const point = { x: e.clientX, y: e.clientY };
+    pointers.set(e.pointerId, point);
+    // Toque com um tremor do dedo continua sendo toque; dois dedos já são gesto.
+    moved = moved || pointers.size > 1 || Math.hypot(point.x - start.x, point.y - start.y) > 8;
+    if (pointers.size >= 2 && gesture) {
+      const now = spread();
+      // Um pouco abaixo de 1× e acima do máximo durante a pinça (elástico); `settle` devolve ao limite.
+      const next = Math.min(MAX * 1.15, Math.max(0.8, gesture.scale * (now.dist / gesture.dist)));
+      zoomAt(next, gesture.mid.x, gesture.mid.y, gesture);
+      x += now.mid.x - gesture.mid.x;
+      y += now.mid.y - gesture.mid.y;
+      render();
+    } else if (pointers.size === 1 && scale > 1) {
+      x += point.x - prev.x;
+      y += point.y - prev.y;
+      render();
+    }
+  };
+  const onUp = (e: PointerEvent) => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size < 2) gesture = null;
+    if (scale > MAX) zoomAt(MAX, e.clientX, e.clientY);
+    if (pointers.size) return;
+    settle(true);
+    if (moved || e.type === 'pointercancel') return;
+    // Toque: o segundo, logo depois, amplia ou volta; um só (sem zoom) fecha.
+    const now = performance.now();
+    if (now - lastTap < TAP_MS) {
+      clearTimeout(tapTimer);
+      lastTap = 0;
+      if (scale > 1) { scale = 1; x = 0; y = 0; } else zoomAt(DOUBLE, e.clientX, e.clientY);
+      settle(true);
+      return;
+    }
+    lastTap = now;
+    if (scale === 1) tapTimer = window.setTimeout(onTap, TAP_MS);
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    // Pinça do trackpad chega como roda com Ctrl; a roda comum também amplia (não há o que rolar aqui).
+    const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
+    zoomAt(Math.min(MAX, Math.max(1, scale * factor)), e.clientX, e.clientY);
+    settle(false);
+  };
+  const onResize = () => settle(false);
+  // Safari (iOS) ainda tenta ampliar a página inteira com a pinça: aqui quem amplia é a imagem.
+  const onGesture = (e: Event) => e.preventDefault();
+
+  box.addEventListener('pointerdown', onDown);
+  box.addEventListener('pointermove', onMove);
+  box.addEventListener('pointerup', onUp);
+  box.addEventListener('pointercancel', onUp);
+  box.addEventListener('wheel', onWheel, { passive: false });
+  window.addEventListener('resize', onResize);
+  box.addEventListener('gesturestart', onGesture);
+  box.addEventListener('gesturechange', onGesture);
+  render();
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(tapTimer);
+    box.removeEventListener('pointerdown', onDown);
+    box.removeEventListener('pointermove', onMove);
+    box.removeEventListener('pointerup', onUp);
+    box.removeEventListener('pointercancel', onUp);
+    box.removeEventListener('wheel', onWheel);
+    window.removeEventListener('resize', onResize);
+    box.removeEventListener('gesturestart', onGesture);
+    box.removeEventListener('gesturechange', onGesture);
+  };
+}
+
+function isCheckElement(node: Node): boolean {
+  return node.nodeType === Node.ELEMENT_NODE && isCheckItem(node as Element);
+}
+
+/** Os trechos de um parágrafo separados por <br> (os <br> ficam de fora). */
+function splitAtBreaks(block: Element): Node[][] {
+  const parts: Node[][] = [[]];
+  block.childNodes.forEach((n) => (n.nodeName === 'BR' ? parts.push([]) : parts[parts.length - 1].push(n)));
+  return parts.filter((part) => part.some((n) => (n.textContent || '').trim()));
+}
+
+/** Tira `child` de dentro de `parent` (filho direto), partindo o pai em dois; pedaços vazios somem. */
+function liftOut(child: Element, parent: Element): void {
+  const tail = parent.cloneNode(false) as Element;
+  while (child.nextSibling) tail.appendChild(child.nextSibling);
+  parent.after(child, tail);
+  for (const part of [parent, tail]) {
+    while (part.firstChild?.nodeName === 'BR') part.firstChild.remove();
+    while (part.lastChild?.nodeName === 'BR') part.lastChild.remove();
+    if (isBlank(part)) part.remove();
+  }
+}
+
+function isCheckItem(el: Element): boolean {
+  return el.classList.contains('md-check-item');
+}
+
+function checkBoxOf(block: Element): HTMLInputElement | null {
+  const first = block.firstElementChild;
+  return isCheckItem(block) && first instanceof HTMLInputElement && first.type === 'checkbox' ? first : null;
+}
+
+function createCheckItem(): HTMLElement {
+  const item = document.createElement('div');
+  item.className = 'md-check-item';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  // Fora da edição: o cursor não entra na caixa e o toque só marca/desmarca.
+  box.contentEditable = 'false';
+  item.appendChild(box);
+  return item;
+}
+
+/** Parágrafo comum (sem papel especial), o único bloco que vira item ou se junta a um. */
+function isPlainBlock(el: Element): boolean {
+  return (el.tagName === 'P' || el.tagName === 'DIV') && !el.className;
+}
+
+/** Sem texto nem imagem (a caixa da checklist e o <br> de linha vazia não contam). */
+function isBlank(el: Element): boolean {
+  return !(el.textContent || '').replace(/[\s\u00A0\u200B]/g, '') && !el.querySelector('img, .md-image');
+}
+
+/** Bloco vazio precisa de um <br> para ter linha e receber o cursor. */
+function fillBlank(el: Element): void {
+  if (isBlank(el) && el.lastChild?.nodeName !== 'BR') el.appendChild(document.createElement('br'));
+}
+
+/** O cursor está no começo (`start`) ou no fim do conteúdo do bloco? */
+function caretAtEdge(block: Element, caret: Range, start: boolean): boolean {
+  const probe = document.createRange();
+  probe.selectNodeContents(block);
+  const box = checkBoxOf(block);
+  if (box) probe.setStartAfter(box);
+  if (start) {
+    if (probe.comparePoint(caret.startContainer, caret.startOffset) < 0) return true;
+    probe.setEnd(caret.startContainer, caret.startOffset);
+  } else {
+    probe.setStart(caret.endContainer, caret.endOffset);
+  }
+  const part = probe.cloneContents();
+  return !(part.textContent || '').replace(/\u200B/g, '') && !part.querySelector('img, .md-image');
+}
+
 function isImageBlob(blob: Blob): boolean {
   const type = (blob.type || '').toLowerCase();
   if (type.startsWith('image/')) return type !== 'image/svg+xml';
@@ -2843,12 +3307,12 @@ function ensureImageOverlayStyles(): void {
   background:var(--color-primary-500,#3b82f6);box-shadow:0 0 0 4px color-mix(in srgb,var(--color-primary-500,#3b82f6) 22%,transparent);
   transition:transform 70ms ease-out,height 70ms ease-out,opacity .12s;will-change:transform}
 .ds-md-image-lightbox{position:fixed;inset:0;z-index:2147483002;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));
-  background:rgba(8,10,18,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transition:opacity .2s ease;cursor:zoom-out}
+  background:rgba(8,10,18,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transition:opacity .2s ease;cursor:zoom-in;overflow:hidden;overscroll-behavior:contain}
 .ds-md-image-lightbox.is-open{opacity:1}
 .ds-md-image-lightbox img{max-width:min(100%,1600px);max-height:100%;object-fit:contain;border-radius:14px;
-  box-shadow:0 30px 80px rgba(0,0,0,.45);transform:scale(.96);transition:transform .28s cubic-bezier(.32,.72,0,1)}
-.ds-md-image-lightbox.is-open img{transform:scale(1)}
-.ds-md-image-lightbox__close{position:absolute;top:max(16px,env(safe-area-inset-top));right:16px;width:42px;height:42px;border-radius:50%;
+  box-shadow:0 30px 80px rgba(0,0,0,.45);user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
+  -webkit-touch-callout:none;will-change:transform}
+.ds-md-image-lightbox__close{position:absolute;z-index:1;top:max(16px,env(safe-area-inset-top));right:16px;width:42px;height:42px;border-radius:50%;
   border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.12);color:#fff;font-size:18px;cursor:pointer;display:grid;place-items:center}
 .ds-md-image-lightbox__close:hover{background:rgba(255,255,255,.22)}
 @media (prefers-reduced-motion:reduce){.ds-md-image-caret,.ds-md-image-lightbox,.ds-md-image-lightbox img{transition:none}}`;
