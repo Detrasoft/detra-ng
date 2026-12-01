@@ -5,6 +5,12 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.10.3] — 2026-12-01
+
+### Corrigido
+
+- **Tokens do checkbox do `ds-dropdown [multiple]`**: `--dropdown-check-border`/`--dropdown-check-surface` agora estão no `tokens/theme.css` publicado (o da 0.10.2 ficou só em `src/lib/tokens`), então no tema escuro a caixa vazia tem borda clara e fundo translúcido em vez de branco.
+
 ## [0.10.2] — 2026-12-01
 
 ### Corrigido

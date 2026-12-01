@@ -59,6 +59,9 @@ html.dark {
   --dropdown-item-text: rgba(255, 255, 255, 0.85);
   --dropdown-item-hover: rgba(0, 102, 255, 0.15);
   --dropdown-divider: rgba(255, 255, 255, 0.1);
+  /* Checkbox do ds-dropdown [multiple] */
+  --dropdown-check-border: rgba(255, 255, 255, 0.55);
+  --dropdown-check-surface: rgba(255, 255, 255, 0.06);
 
   /* ── Sidebar ── */
   --sidebar-bg: rgba(255, 255, 255, 0.03);
@@ -251,6 +254,9 @@ html.light {
   --dropdown-border: rgba(0, 50, 100, 0.12);
   --dropdown-shadow: 0 8px 32px rgba(0, 50, 100, 0.12), 0 2px 8px rgba(0, 50, 100, 0.06);
   --dropdown-item-text: #3f4a60;
+  /* Checkbox do ds-dropdown [multiple] */
+  --dropdown-check-border: #94a3b8;
+  --dropdown-check-surface: #ffffff;
   --dropdown-item-hover: rgba(0, 102, 255, 0.08);
   --dropdown-divider: rgba(0, 50, 100, 0.08);
 
