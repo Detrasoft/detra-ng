@@ -5,6 +5,12 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.10.2] — 2026-12-01
+
+### Corrigido
+
+- **`ds-dropdown [multiple]` — checkbox visível**: a caixa não herda mais `--input-border` (branco no glass do NivoFy). Borda média de 1,5px (`--dropdown-check-border`, `#94a3b8` no claro), fundo próprio (`--dropdown-check-surface`), borda azul no hover, e na linha ativa azul a caixa ganha borda branca (vazia ou marcada). Marcado continua fundo primário com check branco. Tokens novos nos temas claro e escuro.
+
 ## [0.10.1] — 2026-11-30
 
 ### Corrigido

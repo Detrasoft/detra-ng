@@ -408,12 +408,17 @@
   width: 18px;
   height: 18px;
   border-radius: 5px;
-  border: 1.5px solid var(--ds-dropdown-check-border, var(--input-border, rgba(100, 116, 139, 0.6)));
-  background: transparent;
+  /* Borda média visível sobre o painel claro (antes herdava --input-border, branco no glass). */
+  border: 1.5px solid var(--ds-dropdown-check-border, var(--dropdown-check-border, #94a3b8));
+  background: var(--ds-dropdown-check-surface, var(--dropdown-check-surface, #ffffff));
   color: #ffffff;
   transition:
     background-color var(--transition-fast, 150ms),
     border-color var(--transition-fast, 150ms);
+}
+
+.ds-dropdown__item:hover .ds-dropdown__check:not(.ds-dropdown__check--on) {
+  border-color: var(--color-primary-500, #3b82f6);
 }
 
 .ds-dropdown__check--on {
@@ -422,5 +427,13 @@
 }
 
 .ds-dropdown__item--active .ds-dropdown__check:not(.ds-dropdown__check--on) {
-  border-color: currentColor;
+  /* Linha ativa em azul: caixa vazia com borda branca. */
+  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ds-dropdown__item--active .ds-dropdown__check--on {
+  /* Marcado na linha azul: borda branca para não sumir no fundo primário. */
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
