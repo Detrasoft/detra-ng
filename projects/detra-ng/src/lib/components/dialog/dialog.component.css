@@ -1,5 +1,5 @@
 /* ==============================
-   Generic Dialog Component
+   Generic Dialog Component (Hybrid Desktop Window + Mobile Bottom Sheet)
    ============================== */
 
 .ds-dialog-overlay {
@@ -12,10 +12,18 @@
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  animation: ds-dialog-fadeIn 0.25s ease-out;
-  padding: var(--space-4);
-  width: 100vw;
+  animation: ds-dialog-fadeIn 0.22s ease-out;
+  padding: var(--space-4, 16px);
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ds-dialog-overlay--maximized {
+  padding: 12px;
 }
 
 /* Modals animations */
@@ -27,11 +35,22 @@
 @keyframes ds-dialog-slideUp {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.95);
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
+  }
+}
+
+@keyframes ds-dialog-sheetUp {
+  from {
+    opacity: 0.4;
+    clip-path: inset(100% 0 0 0 round 24px 24px 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 24px 24px 0 0);
   }
 }
 
@@ -44,13 +63,228 @@
   background: var(--color-surface-raised, #ffffff);
   border: 1px solid var(--color-glass-border, rgba(255, 255, 255, 0.1));
   border-radius: 24px;
-  padding: var(--space-6);
+  padding: var(--space-6, 24px);
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-5, 20px);
   transform: translateY(0);
-  animation: ds-dialog-slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: ds-dialog-slideUp 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ds-dialog-shell {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+}
+
+/* When using standard Header or Footer slots, framing moves into __header / __body / __footer */
+.ds-dialog-shell:has(> .ds-dialog__header--forced),
+.ds-dialog-shell:has(.ds-dialog__header-slot > *),
+.ds-dialog-shell:has(> .ds-dialog__footer > *) {
+  padding: 0;
+  gap: 0;
+}
+
+.ds-dialog__handle {
+  display: none;
+  flex: 0 0 auto;
+  justify-content: center;
+  padding: 8px 0 2px;
+}
+
+.ds-dialog__handle span {
+  display: block;
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.2;
+}
+
+.ds-dialog__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--surface-border, rgba(16, 38, 77, 0.08));
+  user-select: none;
+}
+
+.ds-dialog__header:not(.ds-dialog__header--forced):not(:has(.ds-dialog__header-slot > *)) {
+  display: none;
+}
+
+.ds-dialog__header-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ds-dialog__titles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ds-dialog__title {
+  margin: 0;
+  font-size: var(--text-lg, 17px);
+  font-weight: var(--font-bold, 700);
+  color: var(--theme-text-heading, inherit);
+}
+
+.ds-dialog__subtitle {
+  margin: 0;
+  font-size: var(--text-sm, 13px);
+  color: var(--theme-text-muted, inherit);
+}
+
+/* Windows-Explorer-inspired top-right window controls (Maximize/Restore + Close) */
+.ds-dialog__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-top: -2px;
+  margin-right: -4px;
+}
+
+.ds-dialog__win-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-text-secondary, currentColor);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.ds-dialog__win-btn:hover {
+  background: var(--surface-bg-hover, rgba(16, 38, 77, 0.07));
+  border-color: var(--surface-border, rgba(16, 38, 77, 0.08));
+  color: var(--theme-text, currentColor);
+}
+
+.ds-dialog__win-btn--close:hover {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: rgba(220, 38, 38, 0.24);
+  color: #dc2626;
+}
+
+.ds-dialog__win-btn:focus-visible {
+  outline: 2px solid var(--color-primary-500, #245beb);
+  outline-offset: 1px;
+}
+
+.ds-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ds-dialog-shell:has(> .ds-dialog__header--forced) .ds-dialog__body,
+.ds-dialog-shell:has(.ds-dialog__header-slot > *) .ds-dialog__body,
+.ds-dialog-shell:has(> .ds-dialog__footer > *) .ds-dialog__body {
+  padding: 16px 20px;
+}
+
+.ds-dialog__footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--surface-border, rgba(16, 38, 77, 0.08));
+  background: inherit;
+}
+
+.ds-dialog__footer:not(:has(> *)) {
+  display: none;
+}
+
+/* Desktop Maximized Window State */
+@media (min-width: 1024px) {
+  .ds-dialog-shell.ds-dialog--maximized {
+    width: calc(100vw - 24px) !important;
+    max-width: none !important;
+    height: calc(100dvh - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 16px !important;
+  }
+}
+
+/* Tablet & Mobile Hybrid Sheet (opens bottom-to-top with fixed always-visible footer) */
+@media (max-width: 1023px) {
+  .ds-dialog-overlay--hybrid {
+    align-items: flex-end;
+    justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 0 0;
+  }
+
+  .ds-dialog-shell.ds-dialog--hybrid {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top))) !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-top-left-radius: 24px !important;
+    border-top-right-radius: 24px !important;
+    animation: ds-dialog-sheetUp 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .ds-dialog--hybrid .ds-dialog__handle {
+    display: flex;
+  }
+
+  .ds-dialog__win-btn--max {
+    display: none !important;
+  }
+
+  .ds-dialog__header {
+    padding: 8px 16px 12px;
+  }
+
+  .ds-dialog-shell:has(> .ds-dialog__header--forced) .ds-dialog__body,
+  .ds-dialog-shell:has(.ds-dialog__header-slot > *) .ds-dialog__body,
+  .ds-dialog-shell:has(> .ds-dialog__footer > *) .ds-dialog__body {
+    padding: 14px 16px;
+  }
+
+  .ds-dialog__footer {
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-dialog__header {
+    padding: 6px 14px 10px;
+  }
+
+  .ds-dialog-shell:has(> .ds-dialog__header--forced) .ds-dialog__body,
+  .ds-dialog-shell:has(.ds-dialog__header-slot > *) .ds-dialog__body,
+  .ds-dialog-shell:has(> .ds-dialog__footer > *) .ds-dialog__body {
+    padding: 12px 14px;
+  }
+
+  .ds-dialog__footer {
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  }
 }
 
 .ds-modal-card--lg {

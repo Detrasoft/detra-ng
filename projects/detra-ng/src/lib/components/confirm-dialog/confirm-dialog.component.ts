@@ -10,7 +10,7 @@ import { DS_SKELETON_HOST, DsSkeletonDirective } from '../skeleton/skeleton.dire
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, DialogComponent],
   template: `
-    <ds-dialog [isOpen]="isOpen" (onClose)="onCancel()" cardClass="ds-dialog-card">
+    <ds-dialog [isOpen]="isOpen" [maximizable]="false" (onClose)="onCancel()" cardClass="ds-dialog-card">
       <div class="ds-dialog-header" [class.ds-sk]="sk.active()">
         <div class="ds-dialog-icon" data-sk>
           <i [class]="iconClass"></i>
