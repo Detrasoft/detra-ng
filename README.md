@@ -6,7 +6,7 @@ pickers, listas, árvores, dialogs, toasts, search genérica e editor HTML
 sem dependências de UI de terceiros (Material, PrimeNG, etc.).
 
 > **Escopo:** `@detrasoft.com/detra-ng`
-> **Versão atual:** `0.11.0` — Angular 17 / 18 / 19 / 20 (peer-deps).
+> **Versão atual:** `0.12.0` — Angular 17 / 18 / 19 / 20 (peer-deps).
 
 ---
 
@@ -154,6 +154,19 @@ Inputs: `options`, `optionLabel` (`label`), `optionValue` (`value`), `optionIcon
 `label`, `hint`, `error`, `required`, `inputId`, `multiple`, `allowEmpty`, `disabled`, `locked` (somente leitura),
 `iconPosition` (`left` | `top`), `columns` (`'auto'` | número), `size` (`sm` | `md` | `lg`). Output: `valueChange`.
 Funciona com `formControlName` e `[(ngModel)]`. Tokens de visual: `--ds-selectbutton-*` (ver o CSS do componente).
+
+### Textarea (altura automática e recolhido)
+
+```html
+<!-- cresce com o texto a partir de 2 linhas, até 12 (depois rola) -->
+<ds-textarea formControlName="notes" label="Observações" [rows]="2" [autoResize]="true" [maxRows]="12" />
+
+<!-- recolhido como botão "+ Complemento"; ao clicar desliza e abre já com o cursor -->
+<ds-textarea formControlName="extra" collapsedLabel="Complemento (opcional)" [collapsible]="true" [autoResize]="true" />
+```
+
+Inputs novos: `autoResize` (padrão `false` = `rows` fixo), `maxRows` (0 = sem limite), `collapsible` (padrão `false`),
+`collapsedLabel`, `collapseWhenEmpty` (padrão `true`), `expanded` + output `expandedChange`.
 
 ---
 

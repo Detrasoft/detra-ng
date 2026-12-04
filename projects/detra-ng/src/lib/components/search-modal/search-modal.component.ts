@@ -245,7 +245,7 @@ interface ChipRow {
                 <div class="ds-search-modal__result-name" [innerHTML]="row.principalHtml"></div>
 
                 <div class="ds-search-modal__result-details" *ngIf="row.details.length > 0">
-                  <span class="ds-search-modal__result-tag" *ngFor="let d of row.details; trackBy: trackByDetail" [class.ds-search-modal__result-tag--empty]="!d.value" [attr.title]="d.label">
+                  <span class="ds-search-modal__result-tag" *ngFor="let d of row.details; trackBy: trackByDetail" [class.ds-search-modal__result-tag--empty]="!d.value" [class.ds-search-modal__result-tag--hidden]="hideEmptyDetails && !d.value" [attr.title]="d.label">
                     <span class="ds-search-modal__result-tag__label">{{ d.label }}:</span>
                     {{ d.value }}
                   </span>
@@ -304,6 +304,8 @@ export class SearchModalComponent implements ControlValueAccessor, OnInit, OnDes
   @Input() debounce = 400;
   @Input() multiple = false;
   @Input() extraParams: Record<string, string> = {};
+  /** Esconde também no desktop as tags de detalhe sem valor (no mobile elas já somem). */
+  @Input() hideEmptyDetails = false;
 
   /* ── Outputs ── */
   @Output() onSelect = new EventEmitter<any>();

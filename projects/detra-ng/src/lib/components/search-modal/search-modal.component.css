@@ -682,6 +682,10 @@
   border: 1px solid color-mix(in srgb, var(--color-primary-500) 18%, transparent);
 }
 
+.ds-search-modal__result-tag--hidden {
+  display: none;
+}
+
 .ds-search-modal__result-tag__label {
   color: var(--theme-text-faint);
   font-weight: 500;

@@ -43,9 +43,21 @@
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--input-border);
   border-radius: 10px;
-  transition: all var(--transition-fast);
+  /* sem "all": a visibilidade herdada do recolhido não pode animar (o foco ao abrir falharia) */
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    background-color var(--transition-fast),
+    color var(--transition-fast);
   outline: none;
   resize: vertical;
+  line-height: 1.5;
+}
+
+/* ── Auto-resize: cresce com o texto ── */
+.ds-textarea--auto .ds-textarea__field {
+  resize: none;
+  overflow-y: hidden;
 }
 
 .ds-textarea__field::placeholder {
@@ -93,4 +105,125 @@
 
 .ds-textarea--disabled .ds-textarea__label {
   color: var(--input-disabled-label);
+}
+
+/* ==============================
+   Recolhido (collapsible)
+   ============================== */
+
+.ds-textarea__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 38px;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-family-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--input-label);
+  text-align: left;
+  background: transparent;
+  border: 1px dashed var(--input-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.ds-textarea__toggle:hover:not(:disabled) {
+  border-color: var(--input-border-hover);
+  background-color: var(--input-bg);
+}
+
+.ds-textarea__toggle:focus-visible {
+  outline: none;
+  border-color: var(--input-border-focus);
+  box-shadow: var(--input-focus-shadow);
+}
+
+.ds-textarea__toggle:disabled {
+  cursor: not-allowed;
+  color: var(--input-disabled-label);
+}
+
+.ds-textarea__toggle-icon {
+  flex: none;
+  width: 14px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--color-primary-500);
+}
+
+.ds-textarea__toggle-label {
+  flex: none;
+}
+
+.ds-textarea__toggle-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--font-regular);
+  color: var(--color-text-muted);
+}
+
+/* aberto: o botão vira cabeçalho discreto do campo */
+.ds-textarea--collapsible.ds-textarea--expanded .ds-textarea__toggle {
+  min-height: 0;
+  padding: 0 0 var(--space-1);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* deslizar: grid 0fr → 1fr anima a altura real do conteúdo */
+.ds-textarea--collapsible .ds-textarea__collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.24s ease,
+    opacity 0.2s ease,
+    visibility 0s linear 0.24s;
+}
+
+.ds-textarea--collapsible.ds-textarea--expanded .ds-textarea__collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.24s ease,
+    opacity 0.2s ease 0.04s,
+    visibility 0s;
+}
+
+.ds-textarea__collapse-inner {
+  min-height: 0;
+  /* clip (e não hidden): o navegador não rola este bloco atrás do cursor ao digitar */
+  overflow: hidden;
+  overflow: clip;
+  /* espaço para o anel de foco do campo não ser cortado */
+  padding: 3px;
+  margin: -3px;
+}
+
+/* aberto e assentado: cresce com o texto na hora, e o anel de foco não é recortado */
+.ds-textarea--collapsible.ds-textarea--settled .ds-textarea__collapse {
+  transition: none;
+}
+
+.ds-textarea--collapsible.ds-textarea--settled .ds-textarea__collapse-inner {
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-textarea--collapsible .ds-textarea__collapse,
+  .ds-textarea--collapsible.ds-textarea--expanded .ds-textarea__collapse {
+    transition: none;
+  }
 }

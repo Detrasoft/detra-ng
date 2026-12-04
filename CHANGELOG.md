@@ -5,6 +5,18 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.12.0] — 2026-12-04
+
+### Adicionado
+
+- **`ds-textarea` — altura automática** (`[autoResize]="true"`): começa com `rows` linhas e cresce para baixo conforme o texto, sem barra de rolagem; `[maxRows]` limita o crescimento (depois disso rola). Sem `autoResize` continua com `rows` fixo, como antes.
+- **`ds-textarea` — recolhido** (`[collapsible]="true"`): aparece como um botão (`collapsedLabel`, senão `label`/`placeholder`) que desliza abrindo o campo com o cursor. Com texto já vem aberto; recolhido com texto mostra um resumo no botão; `collapseWhenEmpty` (padrão `true`) recolhe ao sair do campo vazio. `[expanded]`/`(expandedChange)` para controlar por fora e métodos `expand()`/`collapse()`. A animação vale só para abrir/fechar: aberto, o campo cresce sem transição nem recorte.
+- **`ds-search-modal` — `[hideEmptyDetails]`**: esconde também no desktop as tags de detalhe sem valor (no mobile já sumiam).
+
+### Corrigido
+
+- **`ds-textarea`**: a transição do campo deixou de ser `all` (animava propriedades herdadas sem necessidade).
+
 ## [0.11.0] — 2026-12-03
 
 ### Corrigido
