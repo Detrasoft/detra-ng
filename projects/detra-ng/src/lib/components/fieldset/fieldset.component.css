@@ -1,0 +1,261 @@
+/* ==============================
+   Fieldset condicional (ds-fieldset)
+
+   Tokens:
+   --ds-fieldset-bg / -border / -radius / -padding / -gap / -shadow
+   --ds-fieldset-open-border      → borda quando marcado
+   --ds-fieldset-accent           → switch/checkbox marcado e faixa à esquerda do corpo
+   --ds-fieldset-legend-color / -legend-size / -hint-color
+   --ds-fieldset-badge-bg / -badge-color
+   --ds-fieldset-switch-off       → trilho do switch desligado
+   --ds-fieldset-duration         → abrir/fechar
+   ============================== */
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.ds-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ds-fieldset--card {
+  padding: var(--ds-fieldset-padding, 14px 16px);
+  border: 1px solid var(--ds-fieldset-border, var(--surface-border, rgba(0, 50, 100, 0.08)));
+  border-radius: var(--ds-fieldset-radius, 14px);
+  background: var(--ds-fieldset-bg, var(--surface-bg, #fff));
+  box-shadow: var(--ds-fieldset-shadow, none);
+  transition: border-color var(--ds-fieldset-duration, 220ms) ease;
+}
+
+.ds-fieldset--card.ds-fieldset--open.ds-fieldset--toggleable {
+  border-color: var(
+    --ds-fieldset-open-border,
+    var(--ds-fieldset-accent, var(--color-primary-500, #6366f1))
+  );
+}
+
+.ds-fieldset--disabled {
+  opacity: 0.6;
+}
+
+/* <legend> real para leitores de tela; o título visível fica dentro do label do seletor. */
+.ds-fieldset__sr-legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ds-fieldset__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ds-fieldset__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 40px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ds-fieldset__toggle--static,
+.ds-fieldset--disabled .ds-fieldset__toggle,
+.ds-fieldset__toggle.is-locked {
+  cursor: default;
+}
+
+.ds-fieldset__titles {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ds-fieldset__legend {
+  color: var(--ds-fieldset-legend-color, var(--text-primary, inherit));
+  font-size: var(--ds-fieldset-legend-size, 0.95rem);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ds-fieldset__hint {
+  color: var(--ds-fieldset-hint-color, var(--text-secondary, rgba(0, 0, 0, 0.55)));
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.ds-fieldset__badge {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ds-fieldset-badge-bg, var(--surface-bg-hover, rgba(0, 50, 100, 0.06)));
+  color: var(--ds-fieldset-badge-color, var(--text-secondary, inherit));
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ds-fieldset__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── Seletor ── */
+.ds-fieldset__input {
+  flex: none;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: inherit;
+  transition:
+    background var(--ds-fieldset-duration, 220ms) ease,
+    border-color var(--ds-fieldset-duration, 220ms) ease;
+}
+
+.ds-fieldset__input:focus-visible {
+  outline: 2px solid var(--ds-fieldset-accent, var(--color-primary-500, #6366f1));
+  outline-offset: 2px;
+}
+
+.ds-fieldset__input--switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--ds-fieldset-switch-off, var(--surface-border-strong, rgba(0, 50, 100, 0.18)));
+}
+
+.ds-fieldset__input--switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform var(--ds-fieldset-duration, 220ms) ease;
+}
+
+.ds-fieldset__input--switch:checked {
+  background: var(--ds-fieldset-accent, var(--color-primary-500, #6366f1));
+}
+
+.ds-fieldset__input--switch:checked::after {
+  transform: translateX(18px);
+}
+
+.ds-fieldset__input--checkbox {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--checkbox-border, rgba(0, 50, 100, 0.2));
+  border-radius: 6px;
+  background: var(--checkbox-bg, transparent);
+}
+
+.ds-fieldset__input--checkbox:checked {
+  border-color: var(--ds-fieldset-accent, var(--color-primary-500, #6366f1));
+  background: var(--ds-fieldset-accent, var(--color-primary-500, #6366f1));
+}
+
+.ds-fieldset__input--checkbox:checked::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.ds-fieldset__input:disabled {
+  opacity: 0.55;
+}
+
+.ds-fieldset__toggle.is-locked .ds-fieldset__input:disabled {
+  opacity: 0.8;
+}
+
+/* ── Corpo: abre/fecha deslizando (grid 0fr → 1fr) ── */
+.ds-fieldset__body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--ds-fieldset-duration, 220ms) ease;
+}
+
+.ds-fieldset--open .ds-fieldset__body {
+  grid-template-rows: 1fr;
+}
+
+.ds-fieldset__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Aberto, o conteúdo pode ter overlays (dropdowns) e sombras: não recorta. */
+.ds-fieldset--open .ds-fieldset__inner {
+  overflow: visible;
+  animation: ds-fieldset-unclip var(--ds-fieldset-duration, 220ms) step-end;
+}
+
+@keyframes ds-fieldset-unclip {
+  from {
+    overflow: hidden;
+  }
+}
+
+.ds-fieldset__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-fieldset-gap, 12px);
+  padding-top: 12px;
+  opacity: 0;
+  transition: opacity var(--ds-fieldset-duration, 220ms) ease;
+}
+
+.ds-fieldset--open .ds-fieldset__content {
+  opacity: 1;
+}
+
+.ds-fieldset--plain .ds-fieldset__content {
+  padding-left: 14px;
+  border-left: 2px solid var(--ds-fieldset-accent, var(--color-primary-500, #6366f1));
+}
+
+.ds-fieldset:not(.ds-fieldset--toggleable) .ds-fieldset__content {
+  padding-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-fieldset__body,
+  .ds-fieldset__content,
+  .ds-fieldset__input,
+  .ds-fieldset__input--switch::after {
+    transition: none;
+  }
+}

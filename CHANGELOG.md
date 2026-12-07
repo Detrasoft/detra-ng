@@ -5,6 +5,19 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.14.0] — 2026-12-07
+
+### Adicionado
+
+- **`ds-fieldset` — fieldset condicional** (TK2026-01840): título com um seletor (switch ou checkbox) que, marcado, revela os campos da seção logo abaixo, deslizando. Ex.: "Possui deficiência?" → campo de detalhes; "Usa medicações?" → lista.
+  - `ControlValueAccessor` booleano (`formControlName="hasDisabilities"`), ou `[(checked)]` sem form.
+  - `legend`, `description`, `offHint` (texto quando desmarcado), `badge` (ex.: contagem), `toggleStyle` (`switch` | `checkbox`), `variant` (`card` | `plain`), `disabled`, `toggleAriaLabel`.
+  - `[locked]` + `lockedHint`: marcado e travado (ex.: há itens na lista, não dá para desmarcar).
+  - `[toggleable]="false"`: fieldset comum, sempre aberto, com o mesmo visual.
+  - Conteúdo por `<ng-content>` ou preguiçoso com `<ng-template dsFieldsetContent>` (criado na primeira abertura e mantido). Ações no cabeçalho com `<ng-template dsFieldsetActions>` (só aparecem aberto).
+  - Acessível: `<fieldset>`/`<legend>`, `role="switch"`, `aria-expanded`/`aria-controls`, corpo `inert` quando fechado; respeita `prefers-reduced-motion`.
+  - Tokens: `--ds-fieldset-bg/-border/-radius/-padding/-gap/-shadow/-open-border/-accent/-legend-color/-legend-size/-hint-color/-badge-bg/-badge-color/-switch-off/-duration`.
+
 ## [0.13.0] — 2026-12-07
 
 ### Adicionado

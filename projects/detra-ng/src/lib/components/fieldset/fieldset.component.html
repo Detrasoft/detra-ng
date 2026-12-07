@@ -1,0 +1,69 @@
+<fieldset
+  class="ds-fieldset ds-fieldset--{{ variant }}"
+  [class.ds-fieldset--open]="isOpen"
+  [class.ds-fieldset--toggleable]="toggleable"
+  [class.ds-fieldset--disabled]="disabled"
+  [attr.aria-describedby]="hint ? hintId : null"
+>
+  <legend class="ds-fieldset__sr-legend">{{ legend }}</legend>
+
+  <div class="ds-fieldset__head">
+    @if (toggleable) {
+      <label class="ds-fieldset__toggle" [for]="inputId" [class.is-locked]="locked && value">
+        <span class="ds-fieldset__titles">
+          <span class="ds-fieldset__legend" aria-hidden="true">{{ legend }}</span>
+          @if (hint) {
+            <small class="ds-fieldset__hint" [id]="hintId">{{ hint }}</small>
+          }
+        </span>
+        @if (hasBadge) {
+          <span class="ds-fieldset__badge">{{ badge }}</span>
+        }
+        <input
+          type="checkbox"
+          class="ds-fieldset__input"
+          [class.ds-fieldset__input--switch]="toggleStyle === 'switch'"
+          [class.ds-fieldset__input--checkbox]="toggleStyle === 'checkbox'"
+          [attr.role]="toggleStyle === 'switch' ? 'switch' : null"
+          [id]="inputId"
+          [checked]="value"
+          [disabled]="toggleDisabled"
+          [attr.aria-label]="toggleAriaLabel || legend"
+          [attr.aria-expanded]="value"
+          [attr.aria-controls]="bodyId"
+          [attr.aria-describedby]="hint ? hintId : null"
+          (change)="onInputChange($event)"
+          (blur)="onTouched()"
+        />
+      </label>
+    } @else {
+      <div class="ds-fieldset__toggle ds-fieldset__toggle--static">
+        <span class="ds-fieldset__titles">
+          <span class="ds-fieldset__legend" aria-hidden="true">{{ legend }}</span>
+          @if (hint) {
+            <small class="ds-fieldset__hint" [id]="hintId">{{ hint }}</small>
+          }
+        </span>
+        @if (hasBadge) {
+          <span class="ds-fieldset__badge">{{ badge }}</span>
+        }
+      </div>
+    }
+    @if (actions && isOpen) {
+      <div class="ds-fieldset__actions">
+        <ng-container [ngTemplateOutlet]="actions.template" />
+      </div>
+    }
+  </div>
+
+  <div class="ds-fieldset__body" [id]="bodyId" [attr.inert]="isOpen ? null : ''" [attr.aria-hidden]="!isOpen">
+    <div class="ds-fieldset__inner">
+      <div class="ds-fieldset__content">
+        <ng-content />
+        @if (lazyContent && (rendered || !toggleable)) {
+          <ng-container [ngTemplateOutlet]="lazyContent.template" />
+        }
+      </div>
+    </div>
+  </div>
+</fieldset>

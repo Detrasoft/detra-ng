@@ -34,6 +34,13 @@ export type {
 } from './organization-chart/organization-chart.types';
 
 // Layout
+export {
+  FieldsetComponent,
+  FieldsetContentDirective,
+  FieldsetActionsDirective,
+  type FieldsetToggleStyle,
+  type FieldsetVariant,
+} from './fieldset/fieldset.component';
 export { TabbarComponent } from './tabbar/tabbar.component';
 export { TabComponent } from './tabbar/tab.component';
 
