@@ -818,3 +818,214 @@
     transform: scale(1) translateY(0);
   }
 }
+/* ═══════════════════════════════════════════
+   LINHAS EXPANSÍVEIS ([expandable])
+   Tokens (todos opcionais):
+   --ds-list-expand-bg / -border / -radius / -shadow / -padding / -gap
+   --ds-list-expand-accent       → faixa à esquerda do card (cor ou gradiente)
+   --ds-list-expand-row-bg       → fundo da linha aberta
+   --ds-list-expand-footer-border
+   --ds-list-expand-toggle-color / -toggle-bg-hover
+   ═══════════════════════════════════════════ */
+
+.ds-list__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ds-list__expand-th,
+.ds-list__expand-td {
+  width: 44px;
+  min-width: 44px;
+  padding-left: var(--space-2, 0.5rem) !important;
+  padding-right: 0 !important;
+}
+
+.ds-list__expand-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ds-list-expand-toggle-color, var(--theme-text-muted, #64748b));
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.ds-list__expand-toggle:hover {
+  background: var(--ds-list-expand-toggle-bg-hover, rgba(100, 116, 139, 0.12));
+  color: var(--color-primary-600, #4f46e5);
+}
+
+.ds-list__expand-toggle:focus-visible,
+.ds-list__card-expand-toggle:focus-visible {
+  outline: 2px solid var(--color-primary-500, #6366f1);
+  outline-offset: 2px;
+}
+
+.ds-list__expand-toggle svg,
+.ds-list__card-expand-toggle svg {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ds-list__expand-toggle--open {
+  color: var(--color-primary-600, #4f46e5);
+}
+
+.ds-list__expand-toggle--open svg {
+  transform: rotate(180deg);
+}
+
+/* Linha aberta: fundo leve e sem divisória entre ela e o card */
+.ds-list__table tbody tr.ds-list__row--expanded > td {
+  background: var(--ds-list-expand-row-bg, transparent);
+  border-bottom-color: transparent;
+}
+
+.ds-list__table tbody tr.ds-list__expand-row,
+.ds-list__table tbody tr.ds-list__expand-row:hover {
+  background: transparent;
+  cursor: default;
+}
+
+.ds-list__table td.ds-list__expand-cell {
+  padding: 0 var(--space-4, 1rem) var(--space-4, 1rem);
+  white-space: normal;
+  overflow: visible;
+}
+
+/* Card do detalhe (desktop e celular) */
+.ds-list__expand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-list-expand-gap, var(--space-3, 0.75rem));
+  padding: var(--ds-list-expand-padding, var(--space-4, 1rem) var(--space-4, 1rem) var(--space-4, 1rem) calc(var(--space-4, 1rem) + 4px));
+  border: 1px solid var(--ds-list-expand-border, var(--theme-glass-border, rgba(0, 0, 0, 0.08)));
+  border-radius: var(--ds-list-expand-radius, var(--radius-lg, 16px));
+  background: var(--ds-list-expand-bg, var(--surface-bg-hover, rgba(248, 250, 252, 0.7)));
+  box-shadow: var(--ds-list-expand-shadow, none);
+  color: var(--theme-text-secondary, inherit);
+  cursor: default;
+  overflow: hidden;
+  transform-origin: top center;
+  animation: dsListExpandIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ds-list__expand::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--ds-list-expand-accent, var(--color-primary-500, #6366f1));
+}
+
+.ds-list__expand-body {
+  min-width: 0;
+}
+
+.ds-list__expand-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2, 0.5rem);
+  padding-top: var(--space-3, 0.75rem);
+  border-top: 1px solid var(--ds-list-expand-footer-border, var(--surface-border, rgba(0, 0, 0, 0.08)));
+}
+
+.ds-list__expand-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.15rem 0;
+}
+
+.ds-list__expand-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  color: var(--color-danger-600, #dc2626);
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.ds-list__expand-retry {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-semibold, 600);
+  cursor: pointer;
+}
+
+/* Celular: barra "Mostrar detalhes" no pé do cartão e o card logo abaixo */
+.ds-list__card-expand-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 40px;
+  margin-top: var(--space-3, 0.75rem);
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-top: 1px solid var(--surface-border, rgba(0, 0, 0, 0.08));
+  background: transparent;
+  color: var(--ds-list-expand-toggle-color, var(--theme-text-muted, #64748b));
+  font: inherit;
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: var(--font-semibold, 600);
+  cursor: pointer;
+}
+
+.ds-list__card-expand-toggle.ds-list__expand-toggle--open {
+  color: var(--color-primary-600, #4f46e5);
+}
+
+.ds-list__card-expand-toggle.ds-list__expand-toggle--open svg {
+  transform: rotate(180deg);
+}
+
+.ds-list__card-expand {
+  margin-top: var(--space-2, 0.5rem);
+}
+
+/* Cartão aberto não "pula" no hover (o card de detalhe pode ter formulário) */
+.ds-list__card.ds-list__card--expanded:hover {
+  transform: none;
+}
+
+@keyframes dsListExpandIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scaleY(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-list__expand {
+    animation: none;
+  }
+
+  .ds-list__expand-toggle svg,
+  .ds-list__card-expand-toggle svg {
+    transition: none;
+  }
+}

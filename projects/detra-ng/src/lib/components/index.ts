@@ -21,6 +21,7 @@ export type { ApiFieldError, ApiValidationError } from './error-panel/error-pane
 
 // Lists & trees
 export { ListComponent, DS_LIST_PAGE_SIZE_OPTIONS, readDsListPageSize, writeDsListPageSize } from './list/list.component';
+export type { DsListExpandLoader, DsListExpandContext, DsListExpandChange } from './list/list.component';
 export { ListColumnDirective } from './list/list-column.directive';
 export { TreeComponent, type TreeNode } from './tree/tree.component';
 export { OrganizationChartComponent } from './organization-chart/organization-chart.component';

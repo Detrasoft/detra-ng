@@ -5,6 +5,18 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.13.0] — 2026-12-07
+
+### Adicionado
+
+- **`ds-list` — linhas expansíveis** (`[expandable]="true"`): cada linha ganha um chevron (coluna própria, com `aria-expanded`/`aria-controls`) e, com `expandOnRowClick` (padrão `true`), abre ao clicar na linha (cliques em botões, links, campos e no próprio card, ou com texto selecionado, não contam). Abaixo da linha aparece um card com `#expandTemplate` (corpo) e `#expandFooterTemplate` (rodapé para botões e formulários). No celular o cartão ganha a barra "Mostrar detalhes" e o card abre logo abaixo.
+  - `[expandLoader]`: busca preguiçosa do detalhe só quando a linha abre (Observable, Promise ou valor; usa o primeiro valor). Sem loader, o contexto recebe a própria linha. `[expandCache]` (padrão `true`) guarda o detalhe enquanto a linha estiver nos dados.
+  - Contexto dos templates (`DsListExpandContext`): `$implicit`/`detail`, `row`, `loading`, `error`, `reload()` e `collapse()`. Carregando aparece um skeleton (ou `#expandLoadingTemplate`); com erro, a mensagem e "Tentar novamente" (ou `#expandErrorTemplate`).
+  - `[expandMode]`: `single` (padrão, abrir uma fecha a anterior) ou `multiple`. `(expandChange)` avisa cada abrir/fechar. Métodos `toggleRow`, `expandRow`, `collapseRow`, `collapseAll`, `reloadRow` e `clearExpandCache`.
+  - Linhas que saem de `[data]` (troca de página, filtro) fecham sozinhas.
+  - Textos configuráveis: `expandLabel`, `collapseLabel`, `expandColumnLabel`, `expandRegionLabel`, `expandErrorMessage`, `expandRetryLabel`.
+  - Tokens: `--ds-list-expand-bg/-border/-radius/-shadow/-padding/-gap/-accent/-row-bg/-footer-border/-toggle-color/-toggle-bg-hover`.
+
 ## [0.12.0] — 2026-12-04
 
 ### Adicionado

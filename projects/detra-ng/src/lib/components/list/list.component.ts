@@ -23,7 +23,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { Overlay, OverlayModule, OverlayRef } from '@angular/cdk/overlay';
 import { TemplatePortal } from '@angular/cdk/portal';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription, from, isObservable, of, take } from 'rxjs';
 import { ListColumnDirective } from './list-column.directive';
 import { DS_SKELETON_HOST, DS_SKELETON_ROWS, DsSkeletonDirective } from '../skeleton/skeleton.directive';
 
@@ -61,6 +61,44 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
     // localStorage indisponível (modo privado, bloqueio): segue só em memória.
   }
 }
+
+/**
+ * Busca preguiçosa do detalhe de uma linha expandida (`[expandLoader]`): recebe a linha e devolve
+ * o detalhe direto, numa Promise ou num Observable (só o primeiro valor é usado).
+ */
+export type DsListExpandLoader<T = any, D = any> = (row: T) => Observable<D> | Promise<D> | D;
+
+/**
+ * Contexto dos templates da linha expandida (`#expandTemplate`, `#expandFooterTemplate`,
+ * `#expandLoadingTemplate`, `#expandErrorTemplate`).
+ * `let-detail` (ou `let-x` sem nome) é o detalhe carregado; sem `expandLoader`, é a própria linha.
+ */
+export interface DsListExpandContext<T = any, D = any> {
+  $implicit: D | undefined;
+  detail: D | undefined;
+  row: T;
+  loading: boolean;
+  /** `undefined` sem erro; senão o erro da última busca. */
+  error: unknown;
+  /** Busca o detalhe de novo (ex.: depois de salvar um formulário dentro do card). */
+  reload: () => void;
+  /** Recolhe esta linha. */
+  collapse: () => void;
+}
+
+/** Evento de `(expandChange)`. */
+export interface DsListExpandChange<T = any> {
+  row: T;
+  expanded: boolean;
+}
+
+interface ExpandEntry {
+  ctx: DsListExpandContext;
+  sub?: Subscription;
+  loaded: boolean;
+}
+
+let nextListUid = 0;
 
 @Component({
   selector: 'ds-list',
@@ -210,6 +248,9 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
       <table class="ds-list__table" [class.ds-list__table--resizable]="resizableColumns">
         <thead>
           <tr>
+            <th *ngIf="expandable" class="ds-list__expand-th">
+              <span class="ds-list__sr-only">{{ expandColumnLabel }}</span>
+            </th>
             <th
               *ngFor="let col of columns"
               [style.width]="col.width || null"
@@ -247,6 +288,7 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
         <!-- ── Skeleton Rows ([skeleton]) ── -->
         <tbody *ngIf="sk.active()" class="ds-sk" aria-busy="true">
           <tr *ngFor="let r of skRows" class="ds-sk-row">
+            <td *ngIf="expandable" class="ds-list__expand-td"></td>
             <td *ngFor="let col of columns" [style.width]="col.width || null" [style.text-align]="col.align">
               <span data-sk class="ds-sk-line"></span>
             </td>
@@ -277,11 +319,15 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
                   </ng-template>
                 </td>
               </tr>
+              <ng-container *ngFor="let row of group.items; trackBy: _trackByFn">
               <tr
-                *ngFor="let row of group.items; trackBy: _trackByFn"
                 (click)="onRowClick($event, row)"
-                [class.ds-list__row--clickable]="hasRowClick"
+                [class.ds-list__row--clickable]="isRowClickable"
+                [class.ds-list__row--expanded]="expandable && isExpanded(row)"
               >
+                <td *ngIf="expandable" class="ds-list__expand-td">
+                  <ng-container *ngTemplateOutlet="expandToggle; context: { $implicit: row }"></ng-container>
+                </td>
                 <td *ngFor="let col of columns" [style.width]="col.width || null" [style.text-align]="col.align">
                   <ng-container *ngIf="col.cellTemplate; else defaultGroupCell">
                     <ng-container
@@ -301,16 +347,26 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
                   </div>
                 </td>
               </tr>
+              <tr *ngIf="expandable && isExpanded(row)" class="ds-list__expand-row">
+                <td [attr.colspan]="columnCount" class="ds-list__expand-cell">
+                  <ng-container *ngTemplateOutlet="expandPanel; context: { $implicit: row }"></ng-container>
+                </td>
+              </tr>
+              </ng-container>
             </ng-container>
           </ng-container>
 
           <!-- ── Flat Rows (default) ── -->
           <ng-template #flatRows>
+            <ng-container *ngFor="let row of sortedPaginatedData; trackBy: _trackByFn">
             <tr
-              *ngFor="let row of sortedPaginatedData; trackBy: _trackByFn"
               (click)="onRowClick($event, row)"
-              [class.ds-list__row--clickable]="hasRowClick"
+              [class.ds-list__row--clickable]="isRowClickable"
+              [class.ds-list__row--expanded]="expandable && isExpanded(row)"
             >
+              <td *ngIf="expandable" class="ds-list__expand-td">
+                <ng-container *ngTemplateOutlet="expandToggle; context: { $implicit: row }"></ng-container>
+              </td>
               <td *ngFor="let col of columns" [style.width]="col.width || null" [style.text-align]="col.align">
                 <ng-container *ngIf="col.cellTemplate; else defaultCell">
                   <ng-container
@@ -330,6 +386,12 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
                 </div>
               </td>
             </tr>
+            <tr *ngIf="expandable && isExpanded(row)" class="ds-list__expand-row">
+              <td [attr.colspan]="columnCount" class="ds-list__expand-cell">
+                <ng-container *ngTemplateOutlet="expandPanel; context: { $implicit: row }"></ng-container>
+              </td>
+            </tr>
+            </ng-container>
 
             <!-- Empty state -->
             <tr *ngIf="data.length === 0">
@@ -457,7 +519,8 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
             *ngFor="let row of group.items; trackBy: _trackByFn"
             class="ds-list__card"
             (click)="onRowClick($event, row)"
-            [class.ds-list__row--clickable]="hasRowClick"
+            [class.ds-list__row--clickable]="isRowClickable"
+            [class.ds-list__card--expanded]="expandable && isExpanded(row)"
           >
             <!-- Custom card template -->
             <ng-container *ngIf="cardTemplate; else defaultCardTpl">
@@ -505,6 +568,9 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
                 ></ng-container>
               </div>
             </ng-template>
+            <ng-container *ngIf="expandable">
+              <ng-container *ngTemplateOutlet="cardExpand; context: { $implicit: row }"></ng-container>
+            </ng-container>
           </div>
         </ng-container>
       </ng-container>
@@ -515,7 +581,8 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
           *ngFor="let row of mobileData; trackBy: _trackByFn"
           class="ds-list__card"
           (click)="onRowClick($event, row)"
-          [class.ds-list__row--clickable]="hasRowClick"
+          [class.ds-list__row--clickable]="isRowClickable"
+            [class.ds-list__card--expanded]="expandable && isExpanded(row)"
         >
           <!-- Custom card template -->
           <ng-container *ngIf="cardTemplate; else defaultFlatCardTpl">
@@ -563,6 +630,9 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
               ></ng-container>
             </div>
           </ng-template>
+          <ng-container *ngIf="expandable">
+            <ng-container *ngTemplateOutlet="cardExpand; context: { $implicit: row }"></ng-container>
+          </ng-container>
         </div>
       </ng-template>
 
@@ -592,6 +662,99 @@ export function writeDsListPageSize(listId: string | null | undefined, size: num
       </ng-template>
     </div>
   </ng-template>
+
+    <!-- ═══════════════════════════════════════════
+         LINHAS EXPANSÍVEIS ([expandable])
+         ═══════════════════════════════════════════ -->
+    <ng-template #expandToggle let-row>
+      <button
+        type="button"
+        class="ds-list__expand-toggle"
+        [class.ds-list__expand-toggle--open]="isExpanded(row)"
+        [attr.aria-expanded]="isExpanded(row)"
+        [attr.aria-controls]="isExpanded(row) ? expandPanelId(row) : null"
+        [attr.aria-label]="isExpanded(row) ? collapseLabel : expandLabel"
+        [title]="isExpanded(row) ? collapseLabel : expandLabel"
+        data-testid="ds-list-expand-toggle"
+        (click)="onToggleClick($event, row)"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </ng-template>
+
+    <ng-template #cardExpand let-row>
+      <button
+        type="button"
+        class="ds-list__card-expand-toggle"
+        [class.ds-list__expand-toggle--open]="isExpanded(row)"
+        [attr.aria-expanded]="isExpanded(row)"
+        [attr.aria-controls]="isExpanded(row) ? expandPanelId(row) : null"
+        data-testid="ds-list-expand-toggle"
+        (click)="onToggleClick($event, row)"
+      >
+        <span>{{ isExpanded(row) ? collapseLabel : expandLabel }}</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <div *ngIf="isExpanded(row)" class="ds-list__card-expand">
+        <ng-container *ngTemplateOutlet="expandPanel; context: { $implicit: row }"></ng-container>
+      </div>
+    </ng-template>
+
+    <ng-template #expandPanel let-row>
+      <ng-container *ngIf="expandContext(row) as ctx">
+        <div
+          class="ds-list__expand"
+          role="region"
+          data-testid="ds-list-expand"
+          [id]="expandPanelId(row)"
+          [attr.aria-label]="expandRegionLabel"
+          [attr.aria-busy]="ctx.loading"
+        >
+          <div class="ds-list__expand-body">
+            <ng-container *ngIf="ctx.loading; else expandLoaded">
+              <ng-container *ngIf="expandLoadingTemplate; else defaultExpandLoading">
+                <ng-container *ngTemplateOutlet="expandLoadingTemplate; context: ctx"></ng-container>
+              </ng-container>
+              <ng-template #defaultExpandLoading>
+                <div class="ds-sk ds-list__expand-loading" data-testid="ds-list-expand-loading">
+                  <span data-sk class="ds-sk-title"></span>
+                  <span data-sk class="ds-sk-line"></span>
+                  <span data-sk class="ds-sk-line"></span>
+                  <span data-sk class="ds-sk-line"></span>
+                </div>
+              </ng-template>
+            </ng-container>
+            <ng-template #expandLoaded>
+              <ng-container *ngIf="ctx.error !== undefined; else expandContent">
+                <ng-container *ngIf="expandErrorTemplate; else defaultExpandError">
+                  <ng-container *ngTemplateOutlet="expandErrorTemplate; context: ctx"></ng-container>
+                </ng-container>
+                <ng-template #defaultExpandError>
+                  <div class="ds-list__expand-error" role="alert" data-testid="ds-list-expand-error">
+                    <span>{{ expandErrorMessage }}</span>
+                    <button type="button" class="ds-list__expand-retry" (click)="ctx.reload()">
+                      {{ expandRetryLabel }}
+                    </button>
+                  </div>
+                </ng-template>
+              </ng-container>
+              <ng-template #expandContent>
+                <ng-container *ngIf="expandTemplate">
+                  <ng-container *ngTemplateOutlet="expandTemplate; context: ctx"></ng-container>
+                </ng-container>
+              </ng-template>
+            </ng-template>
+          </div>
+          <div *ngIf="expandFooterTemplate" class="ds-list__expand-footer">
+            <ng-container *ngTemplateOutlet="expandFooterTemplate; context: ctx"></ng-container>
+          </div>
+        </div>
+      </ng-container>
+    </ng-template>
   `,
 })
 export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
@@ -651,6 +814,33 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   @Input() listSubtitle?: string;
   @Input() showToolbar = false;
 
+  // ── Linhas expansíveis ──
+  /**
+   * Liga as linhas expansíveis: cada linha ganha um botão (chevron) e, com `expandOnRowClick`,
+   * abre ao clicar na linha. Abaixo da linha aparece um card com `#expandTemplate` (corpo) e
+   * `#expandFooterTemplate` (rodapé, para botões e formulários).
+   */
+  @Input() expandable = false;
+  /** `single` (padrão): abrir uma linha fecha a anterior. `multiple`: várias abertas ao mesmo tempo. */
+  @Input() expandMode: 'single' | 'multiple' = 'single';
+  /** Clicar na linha (fora de botões, links e campos) abre/fecha. `false` = só pelo chevron. */
+  @Input() expandOnRowClick = true;
+  /**
+   * Busca preguiçosa do detalhe, chamada só na primeira vez que a linha abre (e no `reload()`).
+   * Sem loader, o contexto recebe a própria linha.
+   */
+  @Input() expandLoader?: DsListExpandLoader | null;
+  /** Guarda o detalhe já buscado enquanto a linha estiver nos dados (reabrir não busca de novo). */
+  @Input() expandCache = true;
+  @Input() expandLabel = 'Mostrar detalhes';
+  @Input() collapseLabel = 'Ocultar detalhes';
+  /** Rótulo (só leitor de tela) do cabeçalho da coluna do chevron. */
+  @Input() expandColumnLabel = 'Detalhes';
+  /** Rótulo (leitor de tela) da região do card expandido. */
+  @Input() expandRegionLabel = 'Detalhes do registro';
+  @Input() expandErrorMessage = 'Não foi possível carregar os detalhes.';
+  @Input() expandRetryLabel = 'Tentar novamente';
+
   private _isMaximized = false;
   @Input()
   get isMaximized(): boolean {
@@ -674,6 +864,8 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   @Output() pageSizeChange = new EventEmitter<number>();
   @Output() sortChange = new EventEmitter<{ key: string; order: 'asc' | 'desc' }>();
   @Output() maximizeChange = new EventEmitter<boolean>();
+  /** Uma linha abriu ou fechou (inclusive quando `single` fecha a anterior). */
+  @Output() expandChange = new EventEmitter<DsListExpandChange>();
 
   // ── Content projection ──
   @ContentChildren(ListColumnDirective) columns!: QueryList<ListColumnDirective>;
@@ -684,6 +876,16 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
     groupKey: string;
     items: any[];
   }>;
+  @ContentChild('expandTemplate') expandTemplate?: TemplateRef<DsListExpandContext>;
+  @ContentChild('expandFooterTemplate') expandFooterTemplate?: TemplateRef<DsListExpandContext>;
+  @ContentChild('expandLoadingTemplate') expandLoadingTemplate?: TemplateRef<DsListExpandContext>;
+  @ContentChild('expandErrorTemplate') expandErrorTemplate?: TemplateRef<DsListExpandContext>;
+
+  /** Linhas abertas, por chave (`trackByKey`), na ordem em que abriram. */
+  private readonly expanded = new Map<unknown, ExpandEntry>();
+  /** Detalhes já buscados (com `expandCache`), por chave. */
+  private readonly detailCache = new Map<unknown, unknown>();
+  private readonly uid = `ds-list-${++nextListUid}`;
 
   // ── Pagination state ──
   currentPage = 1;
@@ -709,6 +911,7 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
       this.restorePageSize();
     }
     if (changes['data']) {
+      this.pruneExpanded();
       if (!this.serverPagination) {
         this.currentPage = 1;
       }
@@ -729,6 +932,8 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.closeMaximize();
+    this.expanded.forEach(e => e.sub?.unsubscribe());
+    this.expanded.clear();
     this.columnsSub?.unsubscribe();
     this.disconnectObserver();
   }
@@ -916,6 +1121,7 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
     get columnCount(): number {
     let count = this.columns ? this.columns.length : 0;
     if (this.actionsTemplate) count++;
+    if (this.expandable) count++;
     return count;
   }
 
@@ -976,6 +1182,11 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
 
   get hasRowClick(): boolean {
     return this.rowClick.observed;
+  }
+
+  /** Linha com cursor de clique: tem `(rowClick)` ou abre ao clicar. */
+  get isRowClickable(): boolean {
+    return this.hasRowClick || (this.expandable && this.expandOnRowClick);
   }
 
   get paginationStart(): number {
@@ -1106,10 +1317,182 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onRowClick(event: MouseEvent, row: any): void {
     const target = event.target as HTMLElement;
-    if (target.closest('button, a, input, select, textarea, [role="button"], .row-actions, .ds-list__actions-td, .ds-list__actions-wrapper, .ds-list__actions, .ds-list__card-actions')) {
+    if (target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable="true"], .row-actions, .ds-list__actions-td, .ds-list__actions-wrapper, .ds-list__actions, .ds-list__card-actions, .ds-list__expand')) {
       return;
     }
+    if (this.expandable && this.expandOnRowClick && !hasTextSelection()) {
+      this.toggleRow(row);
+    }
     this.rowClick.emit(row);
+  }
+
+  // ── Linhas expansíveis ──
+
+  isExpanded(row: unknown): boolean {
+    return this.expanded.has(this.rowKey(row));
+  }
+
+  /** Abre ou fecha a linha. */
+  toggleRow(row: unknown): void {
+    if (this.isExpanded(row)) this.collapseRow(row);
+    else this.expandRow(row);
+  }
+
+  /** Abre a linha (no modo `single`, fecha a que estava aberta) e busca o detalhe se preciso. */
+  expandRow(row: unknown): void {
+    if (!this.expandable || row == null) return;
+    const key = this.rowKey(row);
+    if (this.expanded.has(key)) return;
+    if (this.expandMode === 'single') {
+      for (const entry of [...this.expanded.values()]) this.collapseRow(entry.ctx.row);
+    }
+    const entry: ExpandEntry = { loaded: false, ctx: undefined as unknown as DsListExpandContext };
+    entry.ctx = {
+      $implicit: undefined,
+      detail: undefined,
+      row,
+      loading: false,
+      error: undefined,
+      reload: () => this.reloadRow(entry.ctx.row),
+      collapse: () => this.collapseRow(entry.ctx.row),
+    };
+    this.expanded.set(key, entry);
+    this.load(key, entry, false);
+    this.expandChange.emit({ row, expanded: true });
+    this.cdr.markForCheck();
+  }
+
+  /** Fecha a linha e cancela a busca em andamento. */
+  collapseRow(row: unknown): void {
+    const key = this.rowKey(row);
+    const entry = this.expanded.get(key);
+    if (!entry) return;
+    entry.sub?.unsubscribe();
+    this.expanded.delete(key);
+    this.expandChange.emit({ row: entry.ctx.row, expanded: false });
+    this.cdr.markForCheck();
+  }
+
+  /** Fecha todas as linhas abertas. */
+  collapseAll(): void {
+    for (const entry of [...this.expanded.values()]) this.collapseRow(entry.ctx.row);
+  }
+
+  /** Busca o detalhe da linha aberta de novo, ignorando o cache. */
+  reloadRow(row: unknown): void {
+    const key = this.rowKey(row);
+    this.detailCache.delete(key);
+    const entry = this.expanded.get(key);
+    if (entry) this.load(key, entry, true);
+  }
+
+  /** Esquece os detalhes guardados (todos ou de uma linha); linhas abertas não mudam. */
+  clearExpandCache(row?: unknown): void {
+    if (row === undefined) this.detailCache.clear();
+    else this.detailCache.delete(this.rowKey(row));
+  }
+
+  expandContext(row: unknown): DsListExpandContext | null {
+    return this.expanded.get(this.rowKey(row))?.ctx ?? null;
+  }
+
+  expandPanelId(row: unknown): string {
+    return `${this.uid}-expand-${String(this.rowKey(row)).replace(/[^\w-]/g, '_')}`;
+  }
+
+  onToggleClick(event: Event, row: unknown): void {
+    event.stopPropagation();
+    this.toggleRow(row);
+  }
+
+  private rowKey(row: unknown): unknown {
+    if (row && typeof row === 'object') {
+      const key = (row as Record<string, unknown>)[this.trackByKey];
+      if (key != null) return key;
+    }
+    return row;
+  }
+
+  private load(key: unknown, entry: ExpandEntry, force: boolean): void {
+    entry.sub?.unsubscribe();
+    entry.sub = undefined;
+    const ctx = entry.ctx;
+    if (!this.expandLoader) {
+      this.applyDetail(entry, ctx.row);
+      return;
+    }
+    if (!force && this.expandCache && this.detailCache.has(key)) {
+      this.applyDetail(entry, this.detailCache.get(key));
+      return;
+    }
+    ctx.loading = true;
+    ctx.error = undefined;
+    let source: Observable<unknown>;
+    try {
+      const result = this.expandLoader(ctx.row);
+      source = isObservable(result)
+        ? result
+        : result && typeof (result as PromiseLike<unknown>).then === 'function'
+          ? from(result as PromiseLike<unknown>)
+          : of(result);
+    } catch (err) {
+      ctx.loading = false;
+      ctx.error = err ?? new Error('expandLoader');
+      this.cdr.markForCheck();
+      return;
+    }
+    let settled = false;
+    entry.sub = source.pipe(take(1)).subscribe({
+      next: detail => {
+        settled = true;
+        if (this.expandCache) this.detailCache.set(key, detail);
+        this.applyDetail(entry, detail);
+      },
+      error: (err: unknown) => {
+        settled = true;
+        ctx.loading = false;
+        ctx.error = err ?? new Error('expandLoader');
+        this.cdr.markForCheck();
+      },
+      complete: () => {
+        if (settled) return;
+        // Completou sem valor: mostra o card vazio em vez de carregar para sempre.
+        this.applyDetail(entry, undefined);
+      },
+    });
+  }
+
+  private applyDetail(entry: ExpandEntry, detail: unknown): void {
+    const ctx = entry.ctx;
+    ctx.$implicit = detail;
+    ctx.detail = detail;
+    ctx.loading = false;
+    ctx.error = undefined;
+    entry.loaded = true;
+    this.cdr.markForCheck();
+  }
+
+  /** Dados novos: fecha linhas que saíram e atualiza a referência das que ficaram. */
+  private pruneExpanded(): void {
+    if (!this.expanded.size && !this.detailCache.size) return;
+    const current = new Map<unknown, unknown>();
+    for (const row of this.data ?? []) current.set(this.rowKey(row), row);
+    for (const [key, entry] of [...this.expanded.entries()]) {
+      const row = current.get(key);
+      if (row === undefined) {
+        entry.sub?.unsubscribe();
+        this.expanded.delete(key);
+        // Fora do ciclo de detecção atual (estamos no ngOnChanges).
+        const closed = entry.ctx.row;
+        queueMicrotask(() => this.expandChange.emit({ row: closed, expanded: false }));
+      } else {
+        entry.ctx.row = row;
+        if (!this.expandLoader) this.applyDetail(entry, row);
+      }
+    }
+    for (const key of [...this.detailCache.keys()]) {
+      if (!current.has(key)) this.detailCache.delete(key);
+    }
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1153,5 +1536,13 @@ export class ListComponent implements OnChanges, AfterViewInit, OnDestroy {
     this.isLoadingMore = true;
     this.mobileLoadedCount += this.pageSize;
     this.isLoadingMore = false;
+  }
+}
+
+function hasTextSelection(): boolean {
+  try {
+    return (globalThis.getSelection?.()?.toString().length ?? 0) > 0;
+  } catch {
+    return false;
   }
 }

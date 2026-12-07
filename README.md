@@ -6,7 +6,7 @@ pickers, listas, árvores, dialogs, toasts, search genérica e editor HTML
 sem dependências de UI de terceiros (Material, PrimeNG, etc.).
 
 > **Escopo:** `@detrasoft.com/detra-ng`
-> **Versão atual:** `0.12.0` — Angular 17 / 18 / 19 / 20 (peer-deps).
+> **Versão atual:** `0.13.0` — Angular 17 / 18 / 19 / 20 (peer-deps).
 
 ---
 
@@ -88,6 +88,31 @@ export const appConfig: ApplicationConfig = {
   ],
 };
 ```
+
+### Lista com linhas expansíveis (`ds-list [expandable]`)
+
+Cada linha abre um card logo abaixo, com o detalhe buscado só quando ela abre:
+
+```html
+<ds-list [data]="clientes" [expandable]="true" [expandLoader]="carregarDetalhe">
+  <ds-list-column key="nome" label="Nome"></ds-list-column>
+
+  <ng-template #expandTemplate let-detalhe let-row="row">
+    <app-resumo-cliente [cliente]="detalhe" />
+  </ng-template>
+
+  <ng-template #expandFooterTemplate let-row="row" let-collapse="collapse" let-reload="reload">
+    <button type="button" (click)="collapse()">Fechar</button>
+    <a [routerLink]="[row.id]">Abrir cadastro</a>
+  </ng-template>
+</ds-list>
+```
+
+```ts
+carregarDetalhe = (row: Cliente) => this.api.buscar(row.id); // Observable, Promise ou valor
+```
+
+`[expandMode]="'multiple'"` deixa várias abertas; `[expandOnRowClick]="false"` abre só pelo chevron. Veja o CHANGELOG da 0.13.0 para todos os inputs, métodos e tokens.
 
 ### Skeleton (todos os componentes)
 
