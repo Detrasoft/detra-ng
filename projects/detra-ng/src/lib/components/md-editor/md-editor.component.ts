@@ -3306,13 +3306,13 @@ function ensureImageOverlayStyles(): void {
 .ds-md-image-caret{position:fixed;left:0;top:0;z-index:2147483001;width:3px;border-radius:3px;pointer-events:none;
   background:var(--color-primary-500,#3b82f6);box-shadow:0 0 0 4px color-mix(in srgb,var(--color-primary-500,#3b82f6) 22%,transparent);
   transition:transform 70ms ease-out,height 70ms ease-out,opacity .12s;will-change:transform}
-.ds-md-image-lightbox{position:fixed;inset:0;z-index:2147483002;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));
+.ds-md-image-lightbox{position:fixed;inset:0;z-index:2147483002;display:grid;place-items:center;padding:max(24px,var(--ds-safe-top,env(safe-area-inset-top,0px))) max(24px,var(--ds-safe-right,env(safe-area-inset-right,0px))) max(24px,var(--ds-safe-bottom,env(safe-area-inset-bottom,0px))) max(24px,var(--ds-safe-left,env(safe-area-inset-left,0px)));
   background:rgba(8,10,18,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transition:opacity .2s ease;cursor:zoom-in;overflow:hidden;overscroll-behavior:contain}
 .ds-md-image-lightbox.is-open{opacity:1}
 .ds-md-image-lightbox img{max-width:min(100%,1600px);max-height:100%;object-fit:contain;border-radius:14px;
   box-shadow:0 30px 80px rgba(0,0,0,.45);user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
   -webkit-touch-callout:none;will-change:transform}
-.ds-md-image-lightbox__close{position:absolute;z-index:1;top:max(16px,env(safe-area-inset-top));right:16px;width:42px;height:42px;border-radius:50%;
+.ds-md-image-lightbox__close{position:absolute;z-index:1;top:max(16px,var(--ds-safe-top,env(safe-area-inset-top,0px)));right:max(16px,var(--ds-safe-right,env(safe-area-inset-right,0px)));width:42px;height:42px;border-radius:50%;
   border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.12);color:#fff;font-size:18px;cursor:pointer;display:grid;place-items:center}
 .ds-md-image-lightbox__close:hover{background:rgba(255,255,255,.22)}
 @media (prefers-reduced-motion:reduce){.ds-md-image-caret,.ds-md-image-lightbox,.ds-md-image-lightbox img{transition:none}}`;

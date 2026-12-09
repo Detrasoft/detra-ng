@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(20px, var(--ds-safe-top, env(safe-area-inset-top, 0px))) max(20px, var(--ds-safe-right, env(safe-area-inset-right, 0px))) max(20px, var(--ds-safe-bottom, env(safe-area-inset-bottom, 0px))) max(20px, var(--ds-safe-left, env(safe-area-inset-left, 0px)));
   animation: fadeIn 0.2s ease-out;
   box-sizing: border-box;
 }

@@ -303,6 +303,8 @@
   justify-content: center;
   z-index: 1000;
   animation: dsSearchModalBackdropIn 0.25s ease-out;
+  padding: var(--ds-safe-top, env(safe-area-inset-top, 0px)) var(--ds-safe-right, env(safe-area-inset-right, 0px)) var(--ds-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--ds-safe-left, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
 }
 
 @keyframes dsSearchModalBackdropIn {
@@ -348,6 +350,8 @@
     width: 98vw;
     height: 85vh;
     border-radius: var(--radius-lg, 16px);
+    max-width: 100%;
+    max-height: 100%;
   }
 }
 

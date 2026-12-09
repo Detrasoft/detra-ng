@@ -13,7 +13,15 @@
   justify-content: center;
   z-index: 9999;
   animation: ds-dialog-fadeIn 0.22s ease-out;
-  padding: var(--space-4, 16px);
+  /* Safe area: o card centralizado nunca fica sob status bar, notch ou barra de navegação. */
+  --_ds-dlg-safe-top: var(--ds-safe-top, env(safe-area-inset-top, 0px));
+  --_ds-dlg-safe-right: var(--ds-safe-right, env(safe-area-inset-right, 0px));
+  --_ds-dlg-safe-bottom: var(--ds-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --_ds-dlg-safe-left: var(--ds-safe-left, env(safe-area-inset-left, 0px));
+  --_ds-dlg-pad-top: max(var(--space-4, 16px), var(--_ds-dlg-safe-top));
+  --_ds-dlg-pad-bottom: max(var(--space-4, 16px), var(--_ds-dlg-safe-bottom));
+  padding: var(--_ds-dlg-pad-top) max(var(--space-4, 16px), var(--_ds-dlg-safe-right))
+    var(--_ds-dlg-pad-bottom) max(var(--space-4, 16px), var(--_ds-dlg-safe-left));
   width: 100%;
   height: 100vh;
   height: 100dvh;
@@ -23,7 +31,10 @@
 }
 
 .ds-dialog-overlay--maximized {
-  padding: 12px;
+  --_ds-dlg-pad-top: max(12px, var(--_ds-dlg-safe-top));
+  --_ds-dlg-pad-bottom: max(12px, var(--_ds-dlg-safe-bottom));
+  padding: var(--_ds-dlg-pad-top) max(12px, var(--_ds-dlg-safe-right)) var(--_ds-dlg-pad-bottom)
+    max(12px, var(--_ds-dlg-safe-left));
 }
 
 /* Modals animations */
@@ -77,7 +88,7 @@
   flex-direction: column;
   overflow: hidden;
   box-sizing: border-box;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - var(--_ds-dlg-pad-top, 16px) - var(--_ds-dlg-pad-bottom, 16px));
 }
 
 /* When using standard Header or Footer slots, framing moves into __header / __body / __footer */
@@ -208,7 +219,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 12px 20px max(12px, env(safe-area-inset-bottom));
+  padding: 12px 20px;
   border-top: 1px solid var(--surface-border, rgba(16, 38, 77, 0.08));
   background: inherit;
 }
@@ -222,8 +233,8 @@
   .ds-dialog-shell.ds-dialog--maximized {
     width: calc(100vw - 24px) !important;
     max-width: none !important;
-    height: calc(100dvh - 24px) !important;
-    max-height: calc(100dvh - 24px) !important;
+    height: calc(100dvh - var(--_ds-dlg-pad-top, 12px) - var(--_ds-dlg-pad-bottom, 12px)) !important;
+    max-height: calc(100dvh - var(--_ds-dlg-pad-top, 12px) - var(--_ds-dlg-pad-bottom, 12px)) !important;
     border-radius: 16px !important;
   }
 }
@@ -233,13 +244,23 @@
   .ds-dialog-overlay--hybrid {
     align-items: flex-end;
     justify-content: center;
-    padding: max(12px, env(safe-area-inset-top)) 0 0;
+    /* Folha encostada embaixo: o vão da barra de navegação do sistema fica dentro da folha
+       (borda inferior transparente, abaixo), não no overlay; laterais respeitam o landscape. */
+    --_ds-dlg-pad-top: max(12px, var(--_ds-dlg-safe-top));
+    --_ds-dlg-pad-bottom: 0px;
+    padding: var(--_ds-dlg-pad-top) var(--_ds-dlg-safe-right) 0 var(--_ds-dlg-safe-left);
   }
 
   .ds-dialog-shell.ds-dialog--hybrid {
     width: 100% !important;
     max-width: 100% !important;
-    max-height: calc(100dvh - max(12px, env(safe-area-inset-top))) !important;
+    max-height: calc(100dvh - var(--_ds-dlg-pad-top, 12px)) !important;
+    /* Área segura inferior (gestos / 3 botões do Android, home indicator do iOS) dentro da folha,
+       qualquer que seja o padding do card (cardClass) e com ou sem rodapé. O fundo do card pinta
+       por baixo da borda transparente (background-clip/origin: border-box). Na web vale 0. */
+    border-bottom: var(--_ds-dlg-safe-bottom, 0px) solid transparent !important;
+    /* gradientes do card começam na borda, sem emenda na faixa da barra de navegação */
+    background-origin: border-box !important;
     border-bottom-left-radius: 0 !important;
     border-bottom-right-radius: 0 !important;
     border-top-left-radius: 24px !important;
@@ -266,7 +287,7 @@
   }
 
   .ds-dialog__footer {
-    padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+    padding: 10px 16px 12px;
     gap: 8px;
   }
 }
@@ -283,7 +304,7 @@
   }
 
   .ds-dialog__footer {
-    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+    padding: 10px 14px;
   }
 }
 

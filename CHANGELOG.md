@@ -5,6 +5,13 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.14.1] — 2026-12-08
+
+### Corrigido
+
+- **Safe area em overlays (Android edge-to-edge / iOS)**: a folha híbrida do `ds-dialog` (mobile/tablet) reserva a barra de navegação do sistema (gestos ou 3 botões) dentro da própria folha, com ou sem rodapé e qualquer que seja o `cardClass` — antes só o `ds-dialog__footer` somava `env(safe-area-inset-bottom)` e folhas sem rodapé (ex.: "Captura rápida") tinham o último item coberto. Diálogos centralizados, maximizados, `ds-confirm-dialog`, toasts, `ds-error-panel`, `ds-image-crop`, modal do `ds-list`, `ds-search-modal`, `ds-flowchart-editor` e o lightbox do `ds-md-editor` respeitam topo, base e laterais (landscape).
+- Tokens novos em `tokens/spacing.css`: `--ds-safe-top/-right/-bottom/-left` = `max(env(safe-area-inset-*), var(--safe-area-inset-*))`, cobrindo WebView Android < 140, onde `env()` vem 0 e o SystemBars do Capacitor 8 (`insetsHandling: 'css'`) injeta `--safe-area-inset-*`. Na web valem 0.
+
 ## [0.14.0] — 2026-12-07
 
 ### Adicionado

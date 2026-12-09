@@ -3,6 +3,15 @@
    ====================================== */
 
 :root {
+  /* ── Safe area (notch, status bar e barra de navegação do sistema) ──
+     iOS e WebView Android >= 140 preenchem env(safe-area-inset-*). Em WebView Android < 140 o
+     env() vem 0 e o SystemBars do Capacitor 8 (insetsHandling 'css') injeta --safe-area-inset-*;
+     o max() cobre os dois casos. Na web os dois valem 0. */
+  --ds-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --ds-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+  --ds-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --ds-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+
   /* ── Spacing Scale (4px base) ── */
   --space-0: 0;
   --space-1: 0.25rem;
