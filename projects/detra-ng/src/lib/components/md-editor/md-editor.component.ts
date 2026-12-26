@@ -874,7 +874,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     if (!currentText && this.editorArea && !this.editorArea.nativeElement.querySelector('.md-image')) {
       this.editorArea.nativeElement.innerHTML = html;
     } else {
-      this.insertHtmlAtSelection(html);
+      this.insertBlocksAtSelection(html, text);
     }
 
     // Atualiza o value do modelo imediatamente
@@ -2331,6 +2331,70 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     }
   }
 
+  /**
+   * Cola o Markdown já convertido (TK2026-01916). Títulos, listas, linhas e parágrafos entram
+   * entre os blocos do editor: o bloco do cursor é dividido em duas partes e o conteúdo colado
+   * fica no meio. Antes eles entravam dentro do parágrafo do cursor e, ao salvar, viravam uma
+   * linha só ("nós.---### 1. Título"), sem espaços nem quebras.
+   */
+  private insertBlocksAtSelection(html: string, text: string): void {
+    const root = this.editorArea?.nativeElement;
+    if (!root) return;
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    const nodes = Array.from(holder.childNodes);
+    // Um parágrafo só (uma frase ou palavra): entra no lugar do cursor, sem quebrar a linha.
+    if (nodes.length === 1 && nodes[0].nodeName === 'P') {
+      this.insertHtmlAtSelection((nodes[0] as HTMLElement).innerHTML);
+      return;
+    }
+    this.focusEditor();
+    const sel = window.getSelection();
+    const range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (!range || !root.contains(range.commonAncestorContainer)) {
+      root.append(...nodes);
+      this.placeCaretAfter(nodes[nodes.length - 1]);
+      return;
+    }
+    range.deleteContents();
+    const at = range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.startContainer as Element)
+      : range.startContainer.parentElement;
+    // Numa célula de tabela não cabe bloco: o texto entra como está.
+    if (at?.closest('td, th')) {
+      document.execCommand('insertText', false, text);
+      return;
+    }
+    let top: Node | null = range.startContainer;
+    while (top && top.parentNode !== root) top = top.parentNode;
+    if (!top || !this.isBlockElement(top)) {
+      // Cursor direto no editor (ou num texto solto dele): os blocos entram ali mesmo.
+      const frag = document.createDocumentFragment();
+      frag.append(...nodes);
+      range.insertNode(frag);
+    } else {
+      // Divide o bloco do cursor: o que vem depois dele vai para depois do conteúdo colado.
+      const tail = document.createRange();
+      tail.setStart(range.startContainer, range.startOffset);
+      tail.setEndAfter(top);
+      const rest = Array.from(tail.extractContents().childNodes);
+      (top as Element).after(...nodes, ...rest);
+      if (isEmptyPiece(top)) (top as Element).remove();
+      rest.forEach((n) => isEmptyPiece(n) && (n as ChildNode).remove());
+    }
+    this.placeCaretAfter(nodes[nodes.length - 1]);
+  }
+
+  private placeCaretAfter(node: Node | undefined): void {
+    const sel = window.getSelection();
+    if (!node || !sel || !node.parentNode) return;
+    const range = document.createRange();
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
   private focusEditor(): void {
     if (this.editorArea) {
       this.editorArea.nativeElement.focus({ preventScroll: true });
@@ -2402,6 +2466,14 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     // Permitir <br> e <br/> explícitos no Markdown
     html = html.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
 
+    // 3b. Markdown colado de assistentes de I.A. (Gemini, Perplexity, ChatGPT), TK2026-01916:
+    // CRLF vira LF; "***", "___" e "* * *" viram a linha "---"; itens com "*" ou "+" (e itens
+    // recuados, que o editor ainda não aninha) viram "- " e "1. ", antes do itálico pegar o "*".
+    html = html.replace(/\r\n?/g, '\n');
+    html = html.replace(/^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$/gm, '---');
+    html = html.replace(/^[ \t]*[*+-][ \t]+(?=\S)/gm, '- ');
+    html = html.replace(/^[ \t]+(\d+\.)[ \t]+(?=\S)/gm, '$1 ');
+
     // 4. Headers (de H6 até H1 em ordem decrescente de cerquilhas)
     html = html.replace(/^###### (.+)$/gm, '<h6>$1</h6>');
     html = html.replace(/^##### (.+)$/gm, '<h5>$1</h5>');
@@ -2410,8 +2482,14 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
     html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
 
-    // 5. Blockquote
+    // 5. Blockquote: linhas "> " seguidas formam uma citação só ("> " vazio vira linha em branco)
     html = html.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
+    html = html.replace(/^&gt;[ \t]*$/gm, '<blockquote>%%QUOTE_GAP%%</blockquote>');
+    html = html.replace(/<\/blockquote>\n<blockquote>/g, '<br>');
+    html = html
+      .replace(/<blockquote>(?:%%QUOTE_GAP%%<br>)+/g, '<blockquote>')
+      .replace(/(?:<br>%%QUOTE_GAP%%)+<\/blockquote>/g, '</blockquote>')
+      .replace(/%%QUOTE_GAP%%/g, '');
 
     // 6. Linha horizontal
     html = html.replace(/^---$/gm, '<hr>');
@@ -2439,7 +2517,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     );
 
     // 9. Listas simples e ordenadas
-    html = html.replace(/^\d+\.\s+(.+)$/gm, '<li class="md-ol-item">$1</li>');
+    html = html.replace(/^\d+\.[ \t]+(.+)$/gm, '<li class="md-ol-item">$1</li>');
     // A quebra de linha depois do último item fica fora da lista: ela separa a lista do bloco seguinte.
     html = html.replace(/((?:<li class="md-ol-item">.+<\/li>(?:\n(?=<li class="md-ol-item">))?)+)/g, '<ol>$1</ol>');
     html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
@@ -2464,8 +2542,10 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
     html = `<p>${html}</p>`;
 
-    // Quebra de linha simples remanescente (soft break dentro de parágrafo)
-    html = html.replace(/([^>])\n([^<])/g, '$1<br>$2');
+    // Quebra de linha simples remanescente (soft break dentro de parágrafo). Só a quebra encostada
+    // num bloco (título, lista, linha, tabela...) é descartada; a que vem depois de um negrito ou
+    // antes dele ("**Comentário:**\nTexto") continua sendo quebra de linha (TK2026-01916).
+    html = html.replace(SOFT_BREAK, '<br>');
 
     // Eliminar quebras de linha \n residuais entre tags HTML para evitar text nodes vazios no DOM
     html = html.replace(/>\n+/g, '>').replace(/\n+</g, '<');
@@ -2658,6 +2738,23 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       return res;
     };
 
+    // Blocos aninhados (ex.: título ou linha dentro de um parágrafo ou item de lista) ficam em
+    // linhas próprias; colados no texto vizinho, viravam "nós.---### 1. Título" (TK2026-01916).
+    const getBlockChildrenMd = () => {
+      let res = '';
+      node.childNodes.forEach((child) => {
+        const md = this.nodeToMarkdown(child);
+        if (!this.isBlockElement(child)) {
+          res += md;
+          return;
+        }
+        const tag = (child as HTMLElement).tagName.toLowerCase();
+        const gap = tag === 'ul' || tag === 'ol' ? '\n' : '\n\n';
+        res += md.trim() ? `${gap}${md.trim()}${gap}` : '';
+      });
+      return res.replace(/\n{3,}/g, '\n\n');
+    };
+
     switch (tag) {
       case 'strong':
       case 'b': {
@@ -2716,7 +2813,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       case 'h6':
         return `###### ${getChildrenMd().trim()}`;
       case 'blockquote': {
-        const text = getChildrenMd().trim();
+        const text = getBlockChildrenMd().trim();
         const lines = text.split('\n');
         return lines.map((l) => `> ${l}`).join('\n');
       }
@@ -2780,11 +2877,13 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
           });
           return `- [${checked}] ${itemText.trim()}`;
         }
-        return getChildrenMd().trim();
+        return getBlockChildrenMd().trim();
       }
       case 'p': {
-        return getChildrenMd().trim();
+        return getBlockChildrenMd().trim();
       }
+      case 'li':
+        return getBlockChildrenMd();
       default:
         return getChildrenMd();
     }
@@ -3169,6 +3268,19 @@ function isPlainBlock(el: Element): boolean {
 }
 
 /** Sem texto nem imagem (a caixa da checklist e o <br> de linha vazia não contam). */
+/** "\n" dentro de um parágrafo, fora das bordas de um bloco. */
+const SOFT_BLOCK = '(?:h[1-6]|blockquote|li|ul|ol|div|table|thead|tbody|tr|th|td|pre|p|hr)';
+const SOFT_BREAK = new RegExp(`(?<!</${SOFT_BLOCK}>|<${SOFT_BLOCK}(?:\\s[^>]*)?>)\\n(?!</?${SOFT_BLOCK}[\\s>])`, 'g');
+
+/** Pedaço de bloco que sobrou vazio ao dividir o bloco do cursor na colagem (TK2026-01916). */
+function isEmptyPiece(node: Node): boolean {
+  if (node.nodeType === Node.TEXT_NODE) return !(node.textContent || '').trim();
+  if (node.nodeType !== Node.ELEMENT_NODE) return true;
+  const el = node as Element;
+  if (/^(HR|TABLE|PRE|IMG|INPUT)$/.test(el.tagName) || el.className) return false;
+  return isBlank(el) && !el.querySelector('hr, table, pre, input, .md-flowchart-card');
+}
+
 function isBlank(el: Element): boolean {
   return !(el.textContent || '').replace(/[\s\u00A0\u200B]/g, '') && !el.querySelector('img, .md-image');
 }

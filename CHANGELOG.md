@@ -5,6 +5,14 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.14.2] — 2026-12-26
+
+### Corrigido
+
+- **`ds-md-editor` — Markdown longo colado** (TK2026-01916): colar com o editor já preenchido punha títulos, listas, `---` e parágrafos dentro do parágrafo do cursor, e a nota salva reabria numa linha só ("nós.---### 1. Título"). Agora o bloco do cursor é dividido e o conteúdo colado entra entre as duas partes; uma frase curta continua entrando no meio do texto. Blocos aninhados (em parágrafo, item ou citação) são salvos em linhas próprias.
+- Quebra de linha simples antes/depois de negrito (`**Comentário:**` + linha de baixo) não some mais.
+- Markdown de assistentes de I.A. (Gemini, Perplexity, ChatGPT): itens com `*`/`+` e recuados viram `- `, `***`/`___`/`* * *` viram linha, CRLF normalizado e citações `>` de várias linhas formam uma só.
+
 ## [0.14.1] — 2026-12-08
 
 ### Corrigido
