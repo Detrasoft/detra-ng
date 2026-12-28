@@ -5,6 +5,12 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.15.0] — 2026-12-28
+
+### Adicionado
+
+- **`ds-md-editor` — Desfazer e Refazer (Undo/Redo)** (TK2026-01917): pilha própria de histórico de snapshots (até 100 entradas, com agrupamento de digitação contínua, suporte a composição IME e restauração da posição do cursor/seleção), atalhos `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` e `Ctrl+Y`, interceptação de `beforeinput` (`historyUndo`/`historyRedo`), botões **Desfazer** e **Refazer** na barra (controláveis por `@Input() showHistoryButtons = true`), e API pública (`canUndo`, `canRedo`, `undo()`, `redo()`, `resetHistory()`).
+
 ## [0.14.3] — 2026-12-28
 
 ### Corrigido

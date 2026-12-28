@@ -280,4 +280,292 @@ describe('MdEditorComponent', () => {
       expect(dispatchBeforeInput('deleteContentBackward').defaultPrevented).toBeFalse();
     });
   });
+
+  describe('undo e redo', () => {
+    function dispatchKey(key: string, mods: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean } = {}): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        cancelable: true,
+        bubbles: true,
+        ...mods,
+      });
+      area.dispatchEvent(event);
+      return event;
+    }
+
+    function simulateTyping(text: string): void {
+      area.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: text, cancelable: true, bubbles: true }));
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && area.contains(sel.anchorNode)) {
+        const range = sel.getRangeAt(0);
+        range.deleteContents();
+        const node = document.createTextNode(text);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } else {
+        area.appendChild(document.createTextNode(text));
+      }
+      editor.onEditorInput();
+    }
+
+    it('começa com canUndo/canRedo falsos e botões desabilitados', () => {
+      fixture.detectChanges();
+      const undoBtn = fixture.nativeElement.querySelector('button[data-action="undo"]') as HTMLButtonElement;
+      const redoBtn = fixture.nativeElement.querySelector('button[data-action="redo"]') as HTMLButtonElement;
+      expect(editor.canUndo).toBeFalse();
+      expect(editor.canRedo).toBeFalse();
+      expect(undoBtn.disabled).toBeTrue();
+      expect(redoBtn.disabled).toBeTrue();
+    });
+
+    it('desfaz e refaz digitação preservando host.value', () => {
+      setHtml('<p>Inicial</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 7);
+
+      simulateTyping(' + texto');
+      expect(host.value).toBe('Inicial + texto');
+      expect(editor.canUndo).toBeTrue();
+      expect(editor.canRedo).toBeFalse();
+
+      expect(editor.undo()).toBeTrue();
+      expect(area.innerHTML).toBe('<p>Inicial</p>');
+      expect(host.value).toBe('Inicial');
+      expect(editor.canUndo).toBeFalse();
+      expect(editor.canRedo).toBeTrue();
+
+      expect(editor.redo()).toBeTrue();
+      expect(host.value).toBe('Inicial + texto');
+      expect(editor.canUndo).toBeTrue();
+      expect(editor.canRedo).toBeFalse();
+    });
+
+    it('agrupa digitação rápida e separa passos após ação discreta', () => {
+      setHtml('<p>A</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 1);
+
+      simulateTyping('B');
+      simulateTyping('C');
+      expect(host.value).toBe('ABC');
+
+      // Ação discreta (negrito via seleção) cria novo passo
+      const range = document.createRange();
+      range.selectNodeContents(area.firstChild!);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      editor.exec('bold');
+      expect(host.value).toBe('**ABC**');
+
+      editor.undo();
+      expect(host.value).toBe('ABC');
+      editor.undo();
+      expect(host.value).toBe('A');
+      expect(editor.canUndo).toBeFalse();
+    });
+
+    it('desfaz e refaz colagem de blocos Markdown', () => {
+      setHtml('<p>Antes</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 5);
+
+      const data = new DataTransfer();
+      data.setData('text/plain', '## Título\n\n- Um\n- Dois');
+      const pasteEvent = new ClipboardEvent('paste', { clipboardData: data, cancelable: true, bubbles: true });
+      area.dispatchEvent(pasteEvent);
+
+      expect(host.value).toContain('## Título');
+      expect(host.value).toContain('- Um');
+
+      editor.undo();
+      expect(area.innerHTML).toBe('<p>Antes</p>');
+      expect(host.value).toBe('Antes');
+
+      editor.redo();
+      expect(host.value).toContain('## Título');
+      expect(host.value).toContain('- Dois');
+    });
+
+    it('desfaz e refaz formatações (lista, checklist, título, cor)', () => {
+      setHtml('<p>Texto</p>');
+      editor.resetHistory();
+      const textNode = area.firstChild!.firstChild!;
+      setCaret(textNode, 0);
+
+      editor.setHeading('H2');
+      expect(host.value).toBe('## Texto');
+      editor.undo();
+      expect(host.value).toBe('Texto');
+      editor.redo();
+      expect(host.value).toBe('## Texto');
+
+      editor.undo();
+      setCaret(area.firstChild!.firstChild!, 0);
+      editor.exec('insertUnorderedList');
+      expect(host.value).toBe('- Texto');
+      editor.undo();
+      expect(host.value).toBe('Texto');
+
+      setCaret(area.firstChild!.firstChild!, 0);
+      editor.insertChecklist();
+      expect(host.value).toBe('- [ ] Texto');
+      editor.undo();
+      expect(host.value).toBe('Texto');
+
+      const range = document.createRange();
+      range.setStart(area.firstChild!.firstChild!, 0);
+      range.setEnd(area.firstChild!.firstChild!, 5);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      editor.applyTextColor('#e11d48');
+      expect(host.value).toBe('<span style="color:#e11d48">Texto</span>');
+      editor.undo();
+      expect(host.value).toBe('Texto');
+      editor.redo();
+      expect(host.value).toBe('<span style="color:#e11d48">Texto</span>');
+    });
+
+    it('desfaz e refaz Backspace no primeiro item de lista após <p><br></p>', () => {
+      setHtml('<p>Acima</p><p><br></p><ul><li>Item 1</li><li>Item 2</li></ul>');
+      editor.resetHistory();
+      setCaret(area.querySelector('ul > li')!.firstChild!, 0);
+
+      const ev = dispatchBeforeInput('deleteContentBackward');
+      expect(ev.defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Acima\n\n<br>\n\nItem 1\n\n- Item 2');
+
+      editor.undo();
+      expect(area.innerHTML).toBe('<p>Acima</p><p><br></p><ul><li>Item 1</li><li>Item 2</li></ul>');
+      expect(host.value).toBe('Acima\n\n<br>\n\n- Item 1\n- Item 2');
+
+      editor.redo();
+      expect(area.innerHTML).toBe('<p>Acima</p><p><br></p><p>Item 1</p><ul><li>Item 2</li></ul>');
+      expect(host.value).toBe('Acima\n\n<br>\n\nItem 1\n\n- Item 2');
+    });
+
+    it('desfaz e refaz marcar/desmarcar checkbox da checklist', () => {
+      setHtml('<div class="md-check-item"><input type="checkbox" contenteditable="false">Tarefa</div>');
+      editor.resetHistory();
+      const box = area.querySelector('input[type="checkbox"]') as HTMLInputElement;
+      box.checked = true;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(host.value).toBe('- [x] Tarefa');
+
+      editor.undo();
+      expect((area.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBeFalse();
+      expect(host.value).toBe('- [ ] Tarefa');
+
+      editor.redo();
+      expect((area.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBeTrue();
+      expect(host.value).toBe('- [x] Tarefa');
+    });
+
+    it('descarta o ramo de redo ao fazer nova edição depois de undo', () => {
+      setHtml('<p>A</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 1);
+      simulateTyping('B');
+      editor.undo();
+      expect(editor.canRedo).toBeTrue();
+
+      setCaret(area.firstChild!.firstChild!, 1);
+      simulateTyping('C');
+      expect(host.value).toBe('AC');
+      expect(editor.canRedo).toBeFalse();
+    });
+
+    it('responde a Ctrl+Z, Cmd+Z, Ctrl+Shift+Z, Cmd+Shift+Z e Ctrl+Y', () => {
+      setHtml('<p>Base</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 4);
+      simulateTyping(' 1');
+      expect(host.value).toBe('Base 1');
+
+      expect(dispatchKey('z', { ctrlKey: true }).defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base');
+
+      expect(dispatchKey('z', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base 1');
+
+      expect(dispatchKey('z', { metaKey: true }).defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base');
+
+      expect(dispatchKey('z', { metaKey: true, shiftKey: true }).defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base 1');
+
+      editor.undo();
+      expect(dispatchKey('y', { ctrlKey: true }).defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base 1');
+    });
+
+    it('responde a beforeinput historyUndo e historyRedo', () => {
+      setHtml('<p>Base</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 4);
+      simulateTyping('!');
+
+      expect(dispatchBeforeInput('historyUndo').defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base');
+
+      expect(dispatchBeforeInput('historyRedo').defaultPrevented).toBeTrue();
+      expect(host.value).toBe('Base!');
+    });
+
+    it('funciona pelos botões Desfazer e Refazer da barra', () => {
+      setHtml('<p>Base</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 4);
+      simulateTyping('!');
+      fixture.detectChanges();
+
+      const undoBtn = fixture.nativeElement.querySelector('button[data-action="undo"]') as HTMLButtonElement;
+      const redoBtn = fixture.nativeElement.querySelector('button[data-action="redo"]') as HTMLButtonElement;
+      expect(undoBtn.disabled).toBeFalse();
+      expect(redoBtn.disabled).toBeTrue();
+
+      undoBtn.click();
+      fixture.detectChanges();
+      expect(host.value).toBe('Base');
+      expect(undoBtn.disabled).toBeTrue();
+      expect(redoBtn.disabled).toBeFalse();
+
+      redoBtn.click();
+      fixture.detectChanges();
+      expect(host.value).toBe('Base!');
+      expect(undoBtn.disabled).toBeFalse();
+      expect(redoBtn.disabled).toBeTrue();
+    });
+
+    it('ignora snapshots intermediários durante composição IME', () => {
+      setHtml('<p>A</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 1);
+
+      area.dispatchEvent(new CompositionEvent('compositionstart'));
+      simulateTyping('´');
+      expect(editor.canUndo).toBeFalse();
+      area.dispatchEvent(new CompositionEvent('compositionend'));
+      expect(editor.canUndo).toBeTrue();
+      editor.undo();
+      expect(host.value).toBe('A');
+    });
+
+    it('desabilita undo/redo quando disabled = true', () => {
+      setHtml('<p>Base</p>');
+      editor.resetHistory();
+      setCaret(area.firstChild!.firstChild!, 4);
+      simulateTyping('!');
+      expect(editor.canUndo).toBeTrue();
+
+      editor.disabled = true;
+      expect(editor.canUndo).toBeFalse();
+      expect(editor.canRedo).toBeFalse();
+      expect(editor.undo()).toBeFalse();
+      expect(editor.redo()).toBeFalse();
+      expect(host.value).toBe('Base!');
+    });
+  });
 });

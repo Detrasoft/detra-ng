@@ -124,6 +124,23 @@ const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
 /** Cor provisória usada para tirar a cor de um trecho (o navegador divide os spans por nós). */
 const COLOR_SENTINEL = '#010203';
 
+type MdHistoryKind = 'typing' | 'delete' | 'discrete';
+
+interface MdSavedSelection {
+  start: number;
+  end: number;
+}
+
+interface MdHistoryEntry {
+  html: string;
+  md: string;
+  selection: MdSavedSelection | null;
+}
+
+const MAX_HISTORY = 100;
+const HISTORY_COALESCE_MS = 700;
+const HISTORY_MAX_BATCH = 40;
+
 @Component({
   selector: 'ds-md-editor',
   hostDirectives: [DS_SKELETON_HOST],
@@ -188,6 +205,17 @@ const COLOR_SENTINEL = '#010203';
               <div class="ds-md-bar__reveal" [attr.aria-hidden]="!isExpanded" [attr.inert]="isExpanded ? null : ''">
                 <div class="ds-md-bar__track" data-sk="pill" [class.can-left]="canScrollLeft" [class.can-right]="canScrollRight">
                  <div class="ds-md-bar__scroll" (scroll)="onTrackScroll()">
+                  @if (showHistoryButtons) {
+                    <button type="button" class="ds-md-group ds-md-group--history" style="--i: 0" data-action="undo"
+                      [disabled]="!canUndo" (click)="undo()" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">
+                      <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="ds-md-group ds-md-group--history" style="--i: 1" data-action="redo"
+                      [disabled]="!canRedo" (click)="redo()" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)">
+                      <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                    </button>
+                    <span class="ds-md-bar__sep" aria-hidden="true"></span>
+                  }
                   <button type="button" class="ds-md-group" style="--i: 0" data-group="style"
                     [class.is-open]="openGroup === 'style'"
                     [class.is-active]="active.bold || active.italic || active.underline || active.strike || active.code"
@@ -360,6 +388,8 @@ const COLOR_SENTINEL = '#010203';
           (paste)="onEditorPaste($event)"
           (keydown)="onEditorKeydown($event)"
           (beforeinput)="onEditorBeforeInput($event)"
+          (compositionstart)="onCompositionStart()"
+          (compositionend)="onCompositionEnd()"
           (dragover)="onEditorDragOver($event)"
           (drop)="onEditorDrop($event)"
           (dragstart)="onEditorDragStart($event)"
@@ -414,6 +444,8 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   @Input() enableFlowchart = true;
   /** Botão de esconder/mostrar o teclado virtual. `auto`: só em telas de toque. */
   @Input() keyboardToggle: 'auto' | 'always' | 'never' = 'auto';
+  /** Botões Desfazer / Refazer na barra (útil no celular/tablet e também no desktop). */
+  @Input() showHistoryButtons = true;
   /** Cores da coluna "Cor do texto". */
   @Input() textColors: MdEditorTextColor[] = MD_EDITOR_TEXT_COLORS;
   /** Ícone (classes Font Awesome) e nome do grupo das ferramentas do projeto (`[dsMdTool]`). */
@@ -491,6 +523,24 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   // Armazena último Markdown emitido para evitar loops de digitação
   private lastMarkdown = '';
 
+  // Histórico próprio de Desfazer / Refazer (independe da pilha nativa do contenteditable)
+  private history: MdHistoryEntry[] = [];
+  private historyIndex = -1;
+  private historyLastKind: MdHistoryKind = 'discrete';
+  private historyLastAt = 0;
+  private historyBatchChars = 0;
+  private pendingInputKind: MdHistoryKind | null = null;
+  private applyingHistory = false;
+  private composing = false;
+
+  get canUndo(): boolean {
+    return !this.disabled && this.historyIndex > 0;
+  }
+
+  get canRedo(): boolean {
+    return !this.disabled && this.historyIndex >= 0 && this.historyIndex < this.history.length - 1;
+  }
+
   // ControlValueAccessor
   onChange: (val: string) => void = () => {};
   onTouched: () => void = () => {};
@@ -540,6 +590,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     try {
       document.execCommand('defaultParagraphSeparator', false, 'p');
     } catch (e) {}
+    this.resetHistory();
     this.listen();
   }
 
@@ -770,6 +821,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     this.focusEditor();
     const area = this.editorArea?.nativeElement;
     if (!area) return;
+    this.snapshotSelectionBeforeEdit('discrete');
     try {
       document.execCommand('styleWithCSS', false, 'true');
       document.execCommand('foreColor', false, color ?? COLOR_SENTINEL);
@@ -787,7 +839,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       });
     }
     this.closeGroup();
-    this.onEditorInput();
+    this.onEditorInput('discrete');
     this.refreshActive();
   }
 
@@ -802,6 +854,8 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       this.selectedImage = null;
       this.editorArea.nativeElement.innerHTML = this.markdownToHtml(md);
       this.hydrateImages();
+      if (this.disabled || this.history.length === 0) this.resetHistory();
+      else this.recordHistory('discrete', md);
     }
   }
 
@@ -819,16 +873,201 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   // ─────────────── Eventos de Edição ───────────────
 
-  onEditorInput(): void {
-    if (!this.editorArea) return;
+  onEditorInput(historyKind?: MdHistoryKind): void {
+    if (!this.editorArea || this.applyingHistory) return;
+    const kind = historyKind ?? this.consumePendingInputKind();
     this.tidyChecks();
     this.tidyLists();
     this.adoptRawImages();
     this.hydrateImages();
     const md = this.htmlToMarkdown(this.editorArea.nativeElement);
     this.lastMarkdown = md;
+    if (!this.composing) this.recordHistory(kind, md);
     this.onChange(md);
     this.scheduleActive();
+  }
+
+  onCompositionStart(): void {
+    this.composing = true;
+  }
+
+  onCompositionEnd(): void {
+    this.composing = false;
+    this.recordHistory('typing');
+  }
+
+  // ─────────────── Desfazer / Refazer (TK2026-01917) ───────────────
+
+  undo(): boolean {
+    if (!this.canUndo) return false;
+    this.applyHistoryEntry(this.historyIndex - 1);
+    return true;
+  }
+
+  redo(): boolean {
+    if (!this.canRedo) return false;
+    this.applyHistoryEntry(this.historyIndex + 1);
+    return true;
+  }
+
+  resetHistory(): void {
+    const area = this.editorArea?.nativeElement;
+    if (!area) {
+      this.history = [];
+      this.historyIndex = -1;
+      return;
+    }
+    const md = this.htmlToMarkdown(area);
+    this.history = [
+      {
+        html: this.captureHtml(area),
+        md,
+        selection: this.captureSelection(),
+      },
+    ];
+    this.historyIndex = 0;
+    this.historyLastKind = 'discrete';
+    this.historyLastAt = 0;
+    this.historyBatchChars = 0;
+    this.pendingInputKind = null;
+    this.cdr.markForCheck();
+  }
+
+  private consumePendingInputKind(): MdHistoryKind {
+    const kind = this.pendingInputKind ?? 'discrete';
+    this.pendingInputKind = null;
+    return kind;
+  }
+
+  private snapshotSelectionBeforeEdit(kind: MdHistoryKind): void {
+    if (!this.editorArea || this.applyingHistory || this.historyIndex < 0) return;
+    const current = this.history[this.historyIndex];
+    if (!current) return;
+    const now = Date.now();
+    const willCoalesce =
+      kind !== 'discrete' &&
+      this.historyIndex > 0 &&
+      this.historyIndex === this.history.length - 1 &&
+      kind === this.historyLastKind &&
+      now - this.historyLastAt <= HISTORY_COALESCE_MS &&
+      this.historyBatchChars < HISTORY_MAX_BATCH;
+    if (willCoalesce) return;
+    const sel = this.captureSelection();
+    if (sel) current.selection = sel;
+  }
+
+  private recordHistory(kind: MdHistoryKind, md?: string): void {
+    const area = this.editorArea?.nativeElement;
+    if (!area || this.applyingHistory) return;
+    const html = this.captureHtml(area);
+    const markdown = md ?? this.htmlToMarkdown(area);
+    const selection = this.captureSelection();
+
+    if (this.history.length === 0) {
+      this.history = [{ html, md: markdown, selection }];
+      this.historyIndex = 0;
+      this.historyLastKind = kind;
+      this.historyLastAt = Date.now();
+      this.historyBatchChars = 0;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    const current = this.history[this.historyIndex];
+    if (current && html === current.html && markdown === current.md) return;
+
+    const now = Date.now();
+    const canCoalesce =
+      kind !== 'discrete' &&
+      this.historyIndex > 0 &&
+      this.historyIndex === this.history.length - 1 &&
+      kind === this.historyLastKind &&
+      now - this.historyLastAt <= HISTORY_COALESCE_MS &&
+      this.historyBatchChars < HISTORY_MAX_BATCH;
+
+    if (canCoalesce && current) {
+      this.historyBatchChars += Math.max(1, Math.abs(markdown.length - current.md.length));
+      this.history[this.historyIndex] = { html, md: markdown, selection };
+    } else {
+      this.history.length = this.historyIndex + 1;
+      this.history.push({ html, md: markdown, selection });
+      if (this.history.length > MAX_HISTORY) this.history.shift();
+      this.historyIndex = this.history.length - 1;
+      this.historyBatchChars = 0;
+    }
+    this.historyLastKind = kind;
+    this.historyLastAt = now;
+    this.cdr.markForCheck();
+  }
+
+  private applyHistoryEntry(index: number): void {
+    const area = this.editorArea?.nativeElement;
+    const entry = this.history[index];
+    if (!area || !entry) return;
+    this.applyingHistory = true;
+    try {
+      this.historyIndex = index;
+      this.historyLastKind = 'discrete';
+      this.historyLastAt = 0;
+      this.historyBatchChars = 0;
+      this.pendingInputKind = null;
+      this.selectedImage = null;
+      area.innerHTML = entry.html;
+      this.hydrateImages();
+      this.focusEditor();
+      this.restoreSelection(entry.selection);
+      const md = this.htmlToMarkdown(area);
+      this.lastMarkdown = md;
+      this.onChange(md);
+      this.refreshActive();
+      this.cdr.markForCheck();
+    } finally {
+      this.applyingHistory = false;
+    }
+  }
+
+  private captureHtml(area: HTMLElement): string {
+    if (!area.querySelector('.md-image__bar, .is-selected, .is-dragging, .is-resizing, .is-uploading, input[type="checkbox"]')) {
+      return area.innerHTML;
+    }
+    const clone = area.cloneNode(true) as HTMLElement;
+    const liveChecks = area.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    const cloneChecks = clone.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    liveChecks.forEach((box, idx) => {
+      const target = cloneChecks[idx];
+      if (!target) return;
+      if (box.checked) target.setAttribute('checked', '');
+      else target.removeAttribute('checked');
+    });
+    clone.querySelectorAll('.md-image__bar, .md-image.is-uploading').forEach((el) => el.remove());
+    clone.querySelectorAll('.md-image').forEach((el) => el.classList.remove('is-selected', 'is-narrow', 'is-dragging', 'is-resizing'));
+    return clone.innerHTML;
+  }
+
+  private captureSelection(): MdSavedSelection | null {
+    const area = this.editorArea?.nativeElement;
+    const sel = window.getSelection();
+    if (!area || !sel?.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!area.contains(range.startContainer) || !area.contains(range.endContainer)) return null;
+    return {
+      start: offsetFromPoint(area, range.startContainer, range.startOffset),
+      end: offsetFromPoint(area, range.endContainer, range.endOffset),
+    };
+  }
+
+  private restoreSelection(saved: MdSavedSelection | null): void {
+    const area = this.editorArea?.nativeElement;
+    if (!area || !saved) return;
+    const start = pointAtOffset(area, saved.start);
+    const end = saved.end === saved.start ? start : pointAtOffset(area, saved.end);
+    if (!start || !end) return;
+    try {
+      const range = document.createRange();
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+      this.select(range);
+    } catch {}
   }
 
   onEditorBlur(): void {
@@ -861,11 +1100,14 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     if (sel && sel.rangeCount > 0) {
       const pre = this.findParentTag(sel.anchorNode, 'pre');
       if (pre) {
+        this.snapshotSelectionBeforeEdit('discrete');
         document.execCommand('insertText', false, text);
-        this.onEditorInput();
+        this.onEditorInput('discrete');
         return;
       }
     }
+
+    this.snapshotSelectionBeforeEdit('discrete');
 
     // Converte Markdown colado para HTML formatado visualmente
     const html = this.markdownToHtml(text);
@@ -879,7 +1121,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     }
 
     // Atualiza o value do modelo imediatamente
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   // ─────────────── Imagens (TK2026-01756) ───────────────
@@ -904,6 +1146,20 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   }
 
   onEditorBeforeInput(event: InputEvent): void {
+    if (event.inputType === 'historyUndo') {
+      event.preventDefault();
+      this.undo();
+      return;
+    }
+    if (event.inputType === 'historyRedo') {
+      event.preventDefault();
+      this.redo();
+      return;
+    }
+    const nextKind = classifyInputType(event.inputType);
+    this.pendingInputKind = nextKind;
+    if (!this.composing) this.snapshotSelectionBeforeEdit(nextKind);
+
     if (this.onCheckBeforeInput(event)) return;
     if (this.onListBeforeInput(event)) return;
     // Teclados do Android que inserem imagem (GIF/figurinha/área de transferência) mandam o arquivo aqui.
@@ -1149,20 +1405,22 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       this.removeImage(el);
       return;
     }
+    this.snapshotSelectionBeforeEdit('discrete');
     const fraction = action === 'small' ? 1 / 3 : action === 'medium' ? 1 / 2 : 1;
     setImageWidth(el, Math.max(IMAGE_MIN_WIDTH, Math.round(width * fraction)));
     el.classList.toggle('is-narrow', el.getBoundingClientRect().width < 220);
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   private removeImage(el: HTMLElement): void {
+    this.snapshotSelectionBeforeEdit('discrete');
     const parent = el.parentElement;
     if (this.selectedImage === el) this.selectedImage = null;
     el.remove();
     if (parent && parent !== this.editorArea.nativeElement && parent.tagName === 'P' && !parent.childNodes.length) {
       parent.appendChild(document.createElement('br'));
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   /** Largura útil do texto (sem o padding do editor). */
@@ -1342,6 +1600,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   private moveImageTo(el: HTMLElement, range: Range): void {
     const area = this.editorArea.nativeElement;
     if (el.contains(range.startContainer)) return;
+    this.snapshotSelectionBeforeEdit('discrete');
     const from = el.parentElement;
     if (range.startContainer === area) {
       const p = document.createElement('p');
@@ -1354,7 +1613,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       from.remove();
     }
     el.classList.toggle('is-narrow', el.getBoundingClientRect().width < 220);
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   /** Ponto do texto sob o dedo/ponteiro, fora de imagens, código e fluxogramas (vai para antes ou depois). */
@@ -1518,6 +1777,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   onFlowchartSave(result: FlowchartResult): void {
     this.showFlowchartModal = false;
+    this.snapshotSelectionBeforeEdit('discrete');
     const cardHtml = this.renderMermaidCard(result.mermaid, result.svg, result.data);
 
     if (this.editingFlowchartTarget) {
@@ -1528,7 +1788,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     }
 
     this.flowchartInsertionRange = null;
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   onFlowchartCancel(): void {
@@ -1859,6 +2119,22 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       }
     }
 
+    // Atalhos úteis: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y, Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+K
+    if (!this.disabled && (event.ctrlKey || event.metaKey) && !event.altKey) {
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) this.redo();
+        else this.undo();
+        return;
+      }
+      if (key === 'y' && !event.shiftKey) {
+        event.preventDefault();
+        this.redo();
+        return;
+      }
+    }
+
     // Atalhos úteis: Ctrl+B / Cmd+B, Ctrl+I / Cmd+I, Ctrl+K / Cmd+K
     if (event.ctrlKey || event.metaKey) {
       if (event.key === 'b' || event.key === 'B') {
@@ -1895,6 +2171,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   exec(command: string, value: string | undefined = undefined): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     try {
       document.execCommand('styleWithCSS', false, 'false');
     } catch (e) {}
@@ -1902,25 +2179,28 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     if (command === 'insertUnorderedList' || command === 'insertOrderedList') {
       this.tidyLists();
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
     this.refreshActive();
   }
 
   setHeading(tag: 'H1' | 'H2' | 'H3' | 'H4' | 'P'): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     const formatTag = tag === 'P' ? '<p>' : `<${tag.toLowerCase()}>`;
     document.execCommand('formatBlock', false, formatTag);
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   toggleBlockquote(): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     document.execCommand('formatBlock', false, '<blockquote>');
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   insertInlineCode(): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return;
 
@@ -1938,18 +2218,19 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     selection.removeAllRanges();
     selection.addRange(range);
 
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   insertCodeBlock(): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     const pre = document.createElement('pre');
     const code = document.createElement('code');
     code.textContent = '// seu código aqui';
     pre.appendChild(code);
 
     this.insertNodeAtSelection(pre);
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   insertHorizontalRule(): void {
@@ -1963,6 +2244,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     const url = prompt('Digite a URL do link:', 'https://');
     if (!url) return;
 
+    this.snapshotSelectionBeforeEdit('discrete');
     if (!selectedText) {
       const a = document.createElement('a');
       a.href = url;
@@ -1972,7 +2254,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     } else {
       document.execCommand('createLink', false, url);
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   // ─────────────── Checklist ───────────────
@@ -1988,6 +2270,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     this.focusEditor();
     const area = this.editorArea?.nativeElement;
     if (!area) return;
+    this.snapshotSelectionBeforeEdit('discrete');
     const range = this.currentRange();
     // Lido antes de mexer no DOM: mover os nós encolhe o range.
     const caretOnly = !range || range.collapsed;
@@ -2013,7 +2296,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
         this.select(selection);
       }
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   /**
@@ -2090,8 +2373,13 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   onCheckToggle(event: Event): void {
     const box = event.target as HTMLInputElement | null;
     if (!box?.matches?.('.md-check-item > input[type="checkbox"]')) return;
-    if (this.disabled) box.checked = !box.checked;
-    else this.onEditorInput();
+    if (this.disabled) {
+      box.checked = !box.checked;
+      return;
+    }
+    if (box.checked) box.setAttribute('checked', '');
+    else box.removeAttribute('checked');
+    this.onEditorInput('discrete');
   }
 
   private onCheckBeforeInput(event: InputEvent): boolean {
@@ -2106,12 +2394,13 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       // Seleção que sai do item: fica com o navegador (o `tidyChecks` arruma o que sobrar).
       if (!item || !item.contains(range.endContainer)) return false;
       event.preventDefault();
+      this.snapshotSelectionBeforeEdit('discrete');
       this.splitCheckItem(item, range);
     } else {
       if (!range.collapsed || !this.deleteAtCheckEdge(item, range, backward)) return false;
       event.preventDefault();
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
     return true;
   }
 
@@ -2277,6 +2566,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     if (!isCaretAtBlockStart(li, range)) return false;
 
     event.preventDefault();
+    this.snapshotSelectionBeforeEdit('discrete');
     while (list.parentElement && list.parentElement !== area && isPlainBlock(list.parentElement)) {
       liftOut(list, list.parentElement);
     }
@@ -2293,7 +2583,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       if (!list.children.length) list.remove();
       this.caretTo(p);
     }
-    this.onEditorInput();
+    this.onEditorInput('discrete');
     this.refreshActive();
     return true;
   }
@@ -2348,6 +2638,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   private insertTable(rows: number, cols: number): void {
     this.focusEditor();
+    this.snapshotSelectionBeforeEdit('discrete');
     const table = document.createElement('table');
     table.className = 'editor-table';
 
@@ -2374,7 +2665,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     table.appendChild(tbody);
 
     this.insertNodeAtSelection(table);
-    this.onEditorInput();
+    this.onEditorInput('discrete');
   }
 
   private insertNodeAtSelection(node: Node): void {
@@ -3490,6 +3781,121 @@ function isCaretAtBlockStart(block: Element, range: Range): boolean {
   probe.setEnd(range.startContainer, range.startOffset);
   const part = probe.cloneContents();
   return !(part.textContent || '').replace(/\u200B/g, '') && !part.querySelector('img, .md-image, br');
+}
+
+// ─────────────── Helpers de Histórico (Undo / Redo) ───────────────
+
+const HISTORY_BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'TR', 'TD', 'TH']);
+const HISTORY_ATOM_TAGS = new Set(['IMG', 'INPUT', 'HR', 'BR']);
+
+function classifyInputType(inputType: string): MdHistoryKind {
+  if (inputType === 'insertText' || inputType === 'insertCompositionText' || inputType === 'insertReplacementText') {
+    return 'typing';
+  }
+  if (
+    inputType === 'deleteContentBackward' ||
+    inputType === 'deleteContentForward' ||
+    inputType === 'deleteWordBackward' ||
+    inputType === 'deleteWordForward'
+  ) {
+    return 'delete';
+  }
+  return 'discrete';
+}
+
+function isHistoryAtomicElement(el: Element): boolean {
+  return HISTORY_ATOM_TAGS.has(el.tagName) || el.classList.contains('md-image') || el.classList.contains('md-flowchart-card');
+}
+
+function nodeHistoryLength(node: Node): number {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent || '').length;
+  if (node.nodeType !== Node.ELEMENT_NODE) return 0;
+  const el = node as Element;
+  if (isHistoryAtomicElement(el)) return 1;
+  let total = HISTORY_BLOCK_TAGS.has(el.tagName) ? 1 : 0;
+  for (const child of Array.from(el.childNodes)) {
+    total += nodeHistoryLength(child);
+  }
+  return total;
+}
+
+function offsetFromPoint(root: HTMLElement, targetNode: Node, targetOffset: number): number {
+  let total = 0;
+  let found = false;
+  const walk = (node: Node): void => {
+    if (found) return;
+    if (node === targetNode) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        total += targetOffset;
+      } else {
+        const el = node as Element;
+        if (el !== root && HISTORY_BLOCK_TAGS.has(el.tagName)) total += 1;
+        for (let i = 0; i < Math.min(targetOffset, node.childNodes.length); i++) {
+          total += nodeHistoryLength(node.childNodes[i]);
+        }
+      }
+      found = true;
+      return;
+    }
+    if (node.nodeType === Node.TEXT_NODE) {
+      total += (node.textContent || '').length;
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as Element;
+    if (isHistoryAtomicElement(el)) {
+      if (el.contains(targetNode)) {
+        found = true;
+        return;
+      }
+      total += 1;
+      return;
+    }
+    if (el !== root && HISTORY_BLOCK_TAGS.has(el.tagName)) total += 1;
+    for (const child of Array.from(el.childNodes)) {
+      walk(child);
+      if (found) return;
+    }
+  };
+  walk(root);
+  return total;
+}
+
+function pointAtOffset(root: HTMLElement, target: number): { node: Node; offset: number } | null {
+  let remaining = Math.max(0, target);
+  let last: { node: Node; offset: number } = { node: root, offset: root.childNodes.length };
+  const walk = (node: Node): { node: Node; offset: number } | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const len = (node.textContent || '').length;
+      last = { node, offset: len };
+      if (remaining <= len) return { node, offset: remaining };
+      remaining -= len;
+      return null;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    const el = node as Element;
+    if (isHistoryAtomicElement(el)) {
+      const parent = el.parentNode;
+      if (!parent) return null;
+      const idx = Array.prototype.indexOf.call(parent.childNodes, el);
+      last = { node: parent, offset: idx + 1 };
+      if (remaining === 0) return { node: parent, offset: idx };
+      if (remaining === 1) return { node: parent, offset: idx + 1 };
+      remaining -= 1;
+      return null;
+    }
+    if (el !== root && HISTORY_BLOCK_TAGS.has(el.tagName)) {
+      if (remaining === 0) return { node: el, offset: 0 };
+      remaining -= 1;
+      last = { node: el, offset: el.childNodes.length };
+    }
+    for (const child of Array.from(el.childNodes)) {
+      const hit = walk(child);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(root) ?? last;
 }
 
 function isImageBlob(blob: Blob): boolean {

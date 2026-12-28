@@ -283,6 +283,12 @@
   transform: scale(0.9);
 }
 
+.ds-md-group:disabled {
+  opacity: 0.32;
+  cursor: default;
+  pointer-events: none;
+}
+
 .ds-md-group:focus-visible,
 .ds-md-tool:focus-visible,
 :host ::ng-deep .ds-md-tool:focus-visible {
