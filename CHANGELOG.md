@@ -5,6 +5,13 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.14.3] — 2026-12-28
+
+### Corrigido
+
+- **`ds-md-editor` — quebras de linha e `<br>`** (TK2026-01912): listas criadas via barra são retiradas de dentro de `<p>` para que os parágrafos e linhas em branco seguintes não percam `<br>` ao salvar; múltiplos `<br>` no mesmo parágrafo, `Enter` junto de `<br>`, blocos aninhados, `\u200B`, linhas em branco iniciais e quebras em itens de lista/checklist/títulos/formatação inline agora preservam a separação ao salvar e reabrir.
+- **`ds-md-editor` — Backspace no primeiro item de lista** (TK2026-01912): apagar no início do primeiro `<li>` de `<ul>`/`<ol>` (inclusive quando a linha acima é `<p><br></p>`) converte o item em parágrafo fora da lista em vez de puxar a lista para a linha de cima.
+
 ## [0.14.2] — 2026-12-26
 
 ### Corrigido

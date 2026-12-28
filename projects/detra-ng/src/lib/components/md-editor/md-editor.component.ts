@@ -822,6 +822,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
   onEditorInput(): void {
     if (!this.editorArea) return;
     this.tidyChecks();
+    this.tidyLists();
     this.adoptRawImages();
     this.hydrateImages();
     const md = this.htmlToMarkdown(this.editorArea.nativeElement);
@@ -904,6 +905,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
   onEditorBeforeInput(event: InputEvent): void {
     if (this.onCheckBeforeInput(event)) return;
+    if (this.onListBeforeInput(event)) return;
     // Teclados do Android que inserem imagem (GIF/figurinha/área de transferência) mandam o arquivo aqui.
     const files = imageFiles(event.dataTransfer);
     if (!files.length || !this.imageUpload || this.disabled) return;
@@ -1897,7 +1899,11 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       document.execCommand('styleWithCSS', false, 'false');
     } catch (e) {}
     document.execCommand(command, false, value);
+    if (command === 'insertUnorderedList' || command === 'insertOrderedList') {
+      this.tidyLists();
+    }
     this.onEditorInput();
+    this.refreshActive();
   }
 
   setHeading(tag: 'H1' | 'H2' | 'H3' | 'H4' | 'P'): void {
@@ -2197,6 +2203,99 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     if (touched && node?.isConnected && area.contains(node) && node.nodeType === Node.TEXT_NODE) {
       selection?.collapse(node, Math.min(offset, node.textContent?.length ?? 0));
     }
+  }
+
+  /**
+   * Tira listas `<ul>`/`<ol>` de dentro de parágrafos comuns (`<p><ul>...</ul></p>`), onde o
+   * navegador as coloca via `execCommand`. Sem isso, os parágrafos e `<p><br></p>` depois da lista
+   * ficam presos dentro do `<p>` externo e perdem `<br>` ao salvar.
+   */
+  private tidyLists(): void {
+    const area = this.editorArea?.nativeElement;
+    if (!area) return;
+    const lists = Array.from(area.querySelectorAll<HTMLElement>('ul, ol'));
+    if (!lists.length) return;
+    const selection = window.getSelection();
+    const saved =
+      selection && selection.rangeCount && area.contains(selection.getRangeAt(0).commonAncestorContainer)
+        ? (() => {
+            const r = selection.getRangeAt(0);
+            return {
+              startContainer: r.startContainer,
+              startOffset: r.startOffset,
+              endContainer: r.endContainer,
+              endOffset: r.endOffset,
+              collapsed: r.collapsed,
+            };
+          })()
+        : null;
+
+    let liftedList: HTMLElement | null = null;
+    for (const list of lists) {
+      while (list.parentElement && list.parentElement !== area && isPlainBlock(list.parentElement)) {
+        liftOut(list, list.parentElement);
+        liftedList = list;
+      }
+    }
+
+    if (!liftedList || !selection) return;
+    if (
+      saved &&
+      saved.startContainer.isConnected &&
+      saved.endContainer.isConnected &&
+      area.contains(saved.startContainer) &&
+      area.contains(saved.endContainer)
+    ) {
+      try {
+        const range = document.createRange();
+        range.setStart(saved.startContainer, saved.startOffset);
+        if (saved.collapsed) range.collapse(true);
+        else range.setEnd(saved.endContainer, saved.endOffset);
+        this.select(range);
+        return;
+      } catch {}
+    }
+    const firstLi = liftedList.querySelector<HTMLElement>(':scope > li');
+    if (firstLi) this.caretTo(firstLi);
+  }
+
+  /**
+   * Backspace no início do primeiro item de uma lista `<ul>`/`<ol>`: em vez de puxar a lista para a
+   * linha de cima (comendo o `<p><br></p>`), transforma o item em parágrafo comum fora da lista.
+   */
+  private onListBeforeInput(event: InputEvent): boolean {
+    if (event.inputType !== 'deleteContentBackward') return false;
+    const area = this.editorArea?.nativeElement;
+    if (!area) return false;
+    const range = this.currentRange();
+    if (!range || !range.collapsed) return false;
+    const li = elementOf(range.startContainer)?.closest<HTMLLIElement>('li') ?? null;
+    if (!li || !area.contains(li)) return false;
+    const list = li.parentElement;
+    if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL') || !area.contains(list)) return false;
+    if (li.previousElementSibling !== null) return false;
+    if (!isCaretAtBlockStart(li, range)) return false;
+
+    event.preventDefault();
+    while (list.parentElement && list.parentElement !== area && isPlainBlock(list.parentElement)) {
+      liftOut(list, list.parentElement);
+    }
+    if (list.parentElement?.tagName === 'LI') {
+      list.parentElement.after(li);
+      if (!list.children.length) list.remove();
+      this.caretTo(li);
+    } else {
+      const p = document.createElement('p');
+      p.append(...Array.from(li.childNodes));
+      fillBlank(p);
+      li.remove();
+      list.before(p);
+      if (!list.children.length) list.remove();
+      this.caretTo(p);
+    }
+    this.onEditorInput();
+    this.refreshActive();
+    return true;
   }
 
   private checkItemAt(node: Node | null): HTMLElement | null {
@@ -2550,21 +2649,12 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     // Eliminar quebras de linha \n residuais entre tags HTML para evitar text nodes vazios no DOM
     html = html.replace(/>\n+/g, '>').replace(/\n+</g, '<');
 
+    // Separa elementos de bloco de primeiro nível para fora de <p> (incluindo blocos seguidos de texto
+    // ou vários .md-check-item no mesmo parágrafo), preservando <br> vizinhos.
+    html = html.replace(TOP_BLOCK, '</p>$1<p>');
+
     // Remover parágrafos totalmente vazios (sem <br>), preservando parágrafos de linha vazia <p><br></p>
     html = html.replace(/<p>\s*<\/p>/g, '');
-
-    // Limpar parágrafos que envolvam elementos de bloco nativos
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<table[\s\S]*?<\/table>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<div class="md-check-item"[\s\S]*?<\/div>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<ul[\s\S]*?<\/ul>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<ol[\s\S]*?<\/ol>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<blockquote[\s\S]*?<\/blockquote>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<h[1-6]>[\s\S]*?<\/h[1-6]>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-    html = html.replace(/<p>\s*(?:<br\s*\/?>)*\s*(<hr>)\s*(?:<br\s*\/?>)*\s*<\/p>/gi, '$1');
-
-    // 13. Limpar tags de parágrafo que envelopem placeholders de blocos de código
-    html = html.replace(/<p>\s*(?:<br>)*\s*%%CODE_BLOCK_(\d+)%%\s*(?:<br>)*\s*<\/p>/g, '%%CODE_BLOCK_$1%%');
-    html = html.replace(/<p>\s*%%CODE_BLOCK_(\d+)%%\s*<\/p>/g, '%%CODE_BLOCK_$1%%');
 
     // 14. Restaurar inline code
     html = html.replace(/%%INLINE_CODE_(\d+)%%/g, (_m, i) => inlineCodes[Number(i)] ?? '');
@@ -2584,45 +2674,108 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     const blocks: { type: 'content' | 'empty'; text: string; isList?: boolean }[] = [];
     let currentInlineMd = '';
 
-    const flushInline = () => {
-      const trimmed = currentInlineMd.trim();
-      if (trimmed) {
-        const isList = trimmed.startsWith('- ') || trimmed.startsWith('* ') || /^\d+\.\s/.test(trimmed);
-        blocks.push({ type: 'content', text: trimmed, isList });
+    const pushEmpty = (count: number) => {
+      for (let i = 0; i < count; i++) blocks.push({ type: 'empty', text: '' });
+    };
+
+    const pushInlineRuns = (raw: string) => {
+      const clean = raw.replace(/\u200B/g, '');
+      if (!clean.trim()) return;
+
+      const leadMatch = /^([ \t]*\n)+/.exec(clean);
+      const leadBreaks = leadMatch ? (leadMatch[0].match(/\n/g)?.length ?? 0) : 0;
+      const trailMatch = /(\n[ \t]*)+$/.exec(clean);
+      const trailBreaks = trailMatch ? (trailMatch[0].match(/\n/g)?.length ?? 0) : 0;
+      // Um único <br> no fim de um bloco com conteúdo é sentinela do navegador; 2+ geram (k - 1) linhas vazias.
+      const trailEmpty = Math.max(0, trailBreaks - 1);
+
+      const start = leadMatch ? leadMatch[0].length : 0;
+      const end = trailMatch ? clean.length - trailMatch[0].length : clean.length;
+      const body = clean.slice(start, end);
+
+      pushEmpty(leadBreaks);
+      const parts = body.split(/(\n[ \t]*\n(?:[ \t]*\n)*)/);
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (i % 2 === 1) {
+          const nlCount = part.match(/\n/g)?.length ?? 0;
+          pushEmpty(Math.max(1, nlCount - 1));
+        } else {
+          const trimmed = part.trim();
+          if (trimmed) {
+            const isList = trimmed.startsWith('- ') || trimmed.startsWith('* ') || /^\d+\.\s/.test(trimmed);
+            blocks.push({ type: 'content', text: trimmed, isList });
+          }
+        }
       }
+      pushEmpty(trailEmpty);
+    };
+
+    const flushInline = () => {
+      pushInlineRuns(currentInlineMd);
       currentInlineMd = '';
     };
 
-    container.childNodes.forEach((node) => {
-      // 1. Nós de texto puros: se for apenas whitespace entre tags (ex: quebra de linha de formatação HTML), ignorar
-      if (node.nodeType === Node.TEXT_NODE) {
-        const text = (node.textContent || '').replace(/\u00A0/g, ' ');
-        if (text.trim() === '') {
+    const collectBlocks = (parent: Element) => {
+      parent.childNodes.forEach((node) => {
+        // 1. Nós de texto puros: whitespace com \n ou antes de conteúdo é ruído entre tags
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = (node.textContent || '').replace(/\u00A0/g, ' ').replace(/\u200B/g, '');
+          if (text.trim() === '') {
+            if (!currentInlineMd || /\n/.test(text)) return;
+            currentInlineMd += text;
+            return;
+          }
+          currentInlineMd += text;
           return;
         }
-        currentInlineMd += text;
-        return;
-      }
 
-      // 2. Blocos vazios reais criados pelo Enter (<p><br></p>, <div><br></div>, <br>)
-      if (this.isEmptyBlock(node)) {
-        flushInline();
-        blocks.push({ type: 'empty', text: '' });
-      } else if (!this.isBlockElement(node)) {
-        // Nós inline raiz com conteúdo (strong, em, link, code, etc.)
-        currentInlineMd += this.nodeToMarkdown(node);
-      } else {
-        // Elementos estruturais de bloco
-        flushInline();
-        const md = this.nodeToMarkdown(node).trim();
-        if (md) {
-          const isList = md.startsWith('- ') || md.startsWith('* ') || /^\d+\.\s/.test(md);
-          blocks.push({ type: 'content', text: md, isList });
+        // 2. <br> solto na raiz: se há texto antes, entra como \n para pushInlineRuns decidir
+        if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName.toLowerCase() === 'br') {
+          if (currentInlineMd) {
+            currentInlineMd += '\n';
+          } else {
+            blocks.push({ type: 'empty', text: '' });
+          }
+          return;
         }
-      }
-    });
 
-    flushInline();
+        // 3. Blocos vazios reais criados pelo Enter (<p><br></p>, <div><br></div>, etc.)
+        if (this.isEmptyBlock(node)) {
+          flushInline();
+          const brCount = (node as HTMLElement).querySelectorAll('br').length;
+          pushEmpty(Math.max(1, brCount));
+        } else if (!this.isBlockElement(node)) {
+          // Nós inline raiz com conteúdo (strong, em, link, code, etc.)
+          currentInlineMd += this.nodeToMarkdown(node);
+        } else {
+          // Elementos estruturais de bloco
+          flushInline();
+          const el = node as HTMLElement;
+          if (isPlainBlock(el)) {
+            if (Array.from(el.children).some((c) => this.isBlockElement(c))) {
+              collectBlocks(el);
+            } else {
+              let raw = '';
+              el.childNodes.forEach((c) => {
+                raw += this.nodeToMarkdown(c);
+              });
+              pushInlineRuns(raw);
+            }
+          } else {
+            const md = this.nodeToMarkdown(el).trim();
+            if (md) {
+              const isList = md.startsWith('- ') || md.startsWith('* ') || /^\d+\.\s/.test(md);
+              blocks.push({ type: 'content', text: md, isList });
+            }
+          }
+        }
+      });
+
+      flushInline();
+    };
+
+    collectBlocks(container);
 
     if (blocks.length === 0) {
       return '';
@@ -2636,7 +2789,9 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       if (block.type === 'empty') {
         pendingEmptyLines++;
       } else {
-        if (result.length > 0) {
+        if (result.length === 0 && pendingEmptyLines > 0) {
+          result += '<br>\n\n'.repeat(pendingEmptyLines);
+        } else if (result.length > 0) {
           const prevBlock = blocks.slice(0, i).reverse().find((b) => b.type === 'content');
           const isConsecutiveList = pendingEmptyLines === 0 && block.isList && prevBlock?.isList;
           if (isConsecutiveList) {
@@ -2679,7 +2834,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
     // Elementos de bloco ou contêineres
     if (
-      ['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li'].includes(tag)
+      ['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote'].includes(tag)
     ) {
       if (
         el.querySelector(
@@ -2688,7 +2843,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
       ) {
         return false;
       }
-      const text = (el.textContent || '').replace(/\u00A0/g, ' ').trim();
+      const text = (el.textContent || '').replace(/[\u00A0\u200B]/g, '').trim();
       return text === '';
     }
 
@@ -2718,7 +2873,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     return false;
   }
 
-  private nodeToMarkdown(node: Node): string {
+  private nodeToMarkdown(node: Node, brAsTag = false): string {
     if (node.nodeType === Node.TEXT_NODE) {
       return (node.textContent || '').replace(/\u00A0/g, ' ');
     }
@@ -2730,20 +2885,20 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
 
-    const getChildrenMd = () => {
+    const getChildrenMd = (useBrTag = brAsTag) => {
       let res = '';
       node.childNodes.forEach((child) => {
-        res += this.nodeToMarkdown(child);
+        res += this.nodeToMarkdown(child, useBrTag);
       });
       return res;
     };
 
     // Blocos aninhados (ex.: título ou linha dentro de um parágrafo ou item de lista) ficam em
     // linhas próprias; colados no texto vizinho, viravam "nós.---### 1. Título" (TK2026-01916).
-    const getBlockChildrenMd = () => {
+    const getBlockChildrenMd = (useBrTag = brAsTag) => {
       let res = '';
       node.childNodes.forEach((child) => {
-        const md = this.nodeToMarkdown(child);
+        const md = this.nodeToMarkdown(child, useBrTag);
         if (!this.isBlockElement(child)) {
           res += md;
           return;
@@ -2801,17 +2956,17 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
         return `\`\`\`\n${codeText.trim()}\n\`\`\``;
       }
       case 'h1':
-        return `# ${getChildrenMd().trim()}`;
+        return `# ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'h2':
-        return `## ${getChildrenMd().trim()}`;
+        return `## ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'h3':
-        return `### ${getChildrenMd().trim()}`;
+        return `### ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'h4':
-        return `#### ${getChildrenMd().trim()}`;
+        return `#### ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'h5':
-        return `##### ${getChildrenMd().trim()}`;
+        return `##### ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'h6':
-        return `###### ${getChildrenMd().trim()}`;
+        return `###### ${stripTrailingSentinelBr(getChildrenMd(true))}`;
       case 'blockquote': {
         const text = getBlockChildrenMd().trim();
         const lines = text.split('\n');
@@ -2834,11 +2989,12 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
               if (child.nodeType === Node.ELEMENT_NODE && (child as HTMLElement).tagName.toLowerCase() === 'input') {
                 return;
               }
-              itemText += this.nodeToMarkdown(child);
+              itemText += this.nodeToMarkdown(child, true);
             });
-            listItems.push(`- [${checked}] ${itemText.trim()}`);
+            listItems.push(`- [${checked}] ${stripTrailingSentinelBr(itemText)}`);
           } else {
-            listItems.push(`- ${this.nodeToMarkdown(li).trim()}`);
+            const itemMd = stripTrailingSentinelBr(this.nodeToMarkdown(li, true));
+            if (itemMd) listItems.push(`- ${itemMd}`);
           }
         });
         return listItems.join('\n');
@@ -2847,7 +3003,8 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
         const listItems: string[] = [];
         let idx = 1;
         el.querySelectorAll(':scope > li').forEach((li) => {
-          listItems.push(`${idx++}. ${this.nodeToMarkdown(li).trim()}`);
+          const itemMd = stripTrailingSentinelBr(this.nodeToMarkdown(li, true));
+          if (itemMd) listItems.push(`${idx++}. ${itemMd}`);
         });
         return listItems.join('\n');
       }
@@ -2858,7 +3015,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
         return getChildrenMd().replace(/\n+/g, ' ').trim();
       }
       case 'br':
-        return '\n';
+        return brAsTag ? '<br>' : '\n';
       case 'div': {
         if (el.classList.contains('md-flowchart-card')) {
           const encodedCode = el.getAttribute('data-flowchart-code') || '';
@@ -2873,9 +3030,9 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
             if (child.nodeType === Node.ELEMENT_NODE && (child as HTMLElement).tagName.toLowerCase() === 'input') {
               return;
             }
-            itemText += this.nodeToMarkdown(child);
+            itemText += this.nodeToMarkdown(child, true);
           });
-          return `- [${checked}] ${itemText.trim()}`;
+          return `- [${checked}] ${stripTrailingSentinelBr(itemText)}`;
         }
         return getBlockChildrenMd().trim();
       }
@@ -2883,7 +3040,7 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
         return getBlockChildrenMd().trim();
       }
       case 'li':
-        return getBlockChildrenMd();
+        return getBlockChildrenMd(brAsTag);
       default:
         return getChildrenMd();
     }
@@ -2981,9 +3138,26 @@ export class MdEditorComponent implements AfterViewInit, OnDestroy, ControlValue
 
 /** Envolve o conteúdo deixando os espaços das pontas fora das marcas (Markdown não fecha marca com espaço). */
 function wrapInline(content: string, open: string, close: string): string {
+  if (content.includes('\n')) {
+    return content
+      .split('\n')
+      .map((line) => wrapSingleLine(line, open, close))
+      .join('\n');
+  }
+  return wrapSingleLine(content, open, close);
+}
+
+function wrapSingleLine(content: string, open: string, close: string): string {
   const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(content);
   if (!match || !match[2]) return content;
   return `${match[1]}${open}${match[2]}${close}${match[3]}`;
+}
+
+/** Remove um único `<br>` sentinela do final de um bloco inline (ex.: `<li>`, `<h2>`, `.md-check-item`). */
+function stripTrailingSentinelBr(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.endsWith('<br>')) return trimmed.slice(0, -4).trim();
+  return trimmed;
 }
 
 /** `rgb(…)`, `#rgb` ou `#rrggbb` em `#rrggbb` minúsculo. */
@@ -3268,9 +3442,10 @@ function isPlainBlock(el: Element): boolean {
 }
 
 /** Sem texto nem imagem (a caixa da checklist e o <br> de linha vazia não contam). */
-/** "\n" dentro de um parágrafo, fora das bordas de um bloco. */
+/** "\n" dentro de um parágrafo, fora das bordas de um bloco ou logo após `<br>`. */
 const SOFT_BLOCK = '(?:h[1-6]|blockquote|li|ul|ol|div|table|thead|tbody|tr|th|td|pre|p|hr)';
-const SOFT_BREAK = new RegExp(`(?<!</${SOFT_BLOCK}>|<${SOFT_BLOCK}(?:\\s[^>]*)?>)\\n(?!</?${SOFT_BLOCK}[\\s>])`, 'g');
+const SOFT_BREAK = new RegExp(`(?<!</${SOFT_BLOCK}>|<(?:${SOFT_BLOCK}|br)(?:\\s[^>]*)?>)\\n(?!</?${SOFT_BLOCK}[\\s>])`, 'g');
+const TOP_BLOCK = /(<table[\s\S]*?<\/table>|<div class="md-check-item"[\s\S]*?<\/div>|<ul[\s\S]*?<\/ul>|<ol[\s\S]*?<\/ol>|<blockquote[\s\S]*?<\/blockquote>|<h[1-6]>[\s\S]*?<\/h[1-6]>|<hr>|%%CODE_BLOCK_\d+%%)/gi;
 
 /** Pedaço de bloco que sobrou vazio ao dividir o bloco do cursor na colagem (TK2026-01916). */
 function isEmptyPiece(node: Node): boolean {
@@ -3304,6 +3479,17 @@ function caretAtEdge(block: Element, caret: Range, start: boolean): boolean {
   }
   const part = probe.cloneContents();
   return !(part.textContent || '').replace(/\u200B/g, '') && !part.querySelector('img, .md-image');
+}
+
+/** O cursor está no início de um item de lista (antes de qualquer texto, imagem ou `<br>`)? */
+function isCaretAtBlockStart(block: Element, range: Range): boolean {
+  if (isBlank(block)) return true;
+  const probe = document.createRange();
+  probe.selectNodeContents(block);
+  if (probe.comparePoint(range.startContainer, range.startOffset) < 0) return true;
+  probe.setEnd(range.startContainer, range.startOffset);
+  const part = probe.cloneContents();
+  return !(part.textContent || '').replace(/\u200B/g, '') && !part.querySelector('img, .md-image, br');
 }
 
 function isImageBlob(blob: Blob): boolean {
