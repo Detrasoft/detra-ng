@@ -34,6 +34,8 @@ export type {
 } from './organization-chart/organization-chart.types';
 
 // Layout
+export { CardComponent, type CardVariant, type CardPadding } from './card/card.component';
+export { CtaCardComponent, type CtaCardTone } from './cta-card/cta-card.component';
 export {
   FieldsetComponent,
   FieldsetContentDirective,

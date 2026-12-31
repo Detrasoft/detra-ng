@@ -5,6 +5,13 @@ Todas as mudanças relevantes neste projeto serão documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.16.0] — 2026-12-31
+
+### Adicionado
+
+- **`ds-card` (`CardComponent`)**: cartão/painel standalone reutilizável com suporte a variantes (`default`, `subtle`, `elevated`, `outlined`, `ghost`), paddings (`none`, `sm`, `md`, `lg`), cabeçalho opcional (`title`, `subtitle`, `icon`, `[dsCardHeader]`, `[dsCardActions]`), rodapé (`[dsCardFooter]`), estado interativo (`clickable`) e customização completa via tokens CSS `--ds-card-*`.
+- **`ds-cta-card` (`CtaCardComponent`)**: cartão de chamada para ação (CTA) de rodapé/encerramento de fluxos com ícone, título, descrição, tons visuais (`brand`, `success`, `warning`, `danger`, `neutral`), destaque pulsante (`[pulse]`), projeção de ações (`ng-content` / `[dsCtaActions]`) e customização completa via tokens CSS `--ds-cta-*`.
+
 ## [0.15.0] — 2026-12-28
 
 ### Adicionado

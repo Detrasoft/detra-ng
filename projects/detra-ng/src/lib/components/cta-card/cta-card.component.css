@@ -1,0 +1,215 @@
+/* ==============================
+   CTA Card (ds-cta-card)
+
+   Customizável no projeto consumidor via tokens CSS:
+   --ds-cta-accent              → cor de destaque principal
+   --ds-cta-bg                  → fundo do cartão (por padrão gradiente sutil com o accent)
+   --ds-cta-surface             → superfície base do gradiente
+   --ds-cta-border              → borda padrão
+   --ds-cta-border-hover        → borda no hover
+   --ds-cta-radius              → raio das bordas (padrão: 20px)
+   --ds-cta-shadow              → sombra padrão
+   --ds-cta-shadow-hover        → sombra no hover
+   --ds-cta-backdrop            → backdrop-filter (ex.: blur(16px) em temas glass)
+   --ds-cta-padding             → padding mobile
+   --ds-cta-padding-desktop     → padding desktop (>= 768px)
+   --ds-cta-icon-size           → diâmetro do círculo do ícone (padrão: 56px)
+   --ds-cta-icon-bg             → fundo do ícone
+   --ds-cta-icon-color          → cor do ícone
+   --ds-cta-title-color         → cor do título
+   --ds-cta-description-color   → cor da descrição
+   ============================== */
+
+:host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.ds-cta-card {
+  --_cta-accent: var(--ds-cta-accent, var(--color-primary-500, #0e7c86));
+  --_cta-surface: var(--ds-cta-surface, var(--ds-card-bg, var(--surface-bg, #ffffff)));
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--ds-cta-gap, 16px);
+  padding: var(--ds-cta-padding, 24px);
+  background: var(
+    --ds-cta-bg,
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--_cta-accent) 8%, var(--_cta-surface)),
+      var(--_cta-surface)
+    )
+  );
+  border: 1px solid
+    var(
+      --ds-cta-border,
+      color-mix(in srgb, var(--_cta-accent) 22%, var(--surface-border, rgba(15, 23, 42, 0.1)))
+    );
+  border-radius: var(--ds-cta-radius, 20px);
+  box-shadow: var(
+    --ds-cta-shadow,
+    var(--surface-shadow, 0 1px 3px rgba(15, 23, 42, 0.06)),
+    0 10px 30px color-mix(in srgb, var(--_cta-accent) 6%, transparent)
+  );
+  backdrop-filter: var(--ds-cta-backdrop, none);
+  -webkit-backdrop-filter: var(--ds-cta-backdrop, none);
+  transition: border-color 220ms ease, box-shadow 220ms ease, transform 220ms ease;
+}
+
+.ds-cta-card:hover {
+  border-color: var(
+    --ds-cta-border-hover,
+    color-mix(in srgb, var(--_cta-accent) 42%, var(--surface-border, rgba(15, 23, 42, 0.12)))
+  );
+  box-shadow: var(
+    --ds-cta-shadow-hover,
+    0 0 0 3px color-mix(in srgb, var(--_cta-accent) 12%, transparent),
+    0 12px 30px -10px color-mix(in srgb, var(--_cta-accent) 20%, transparent)
+  );
+}
+
+/* ── Tons ── */
+.ds-cta-card--success {
+  --_cta-accent: var(--color-success, #16a34a);
+}
+
+.ds-cta-card--warning {
+  --_cta-accent: var(--color-warning, #e8a317);
+}
+
+.ds-cta-card--danger {
+  --_cta-accent: var(--color-danger, #d43c41);
+}
+
+.ds-cta-card--neutral {
+  --_cta-accent: var(--theme-text-muted, #64748b);
+}
+
+/* ── Conteúdo ── */
+.ds-cta-card__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ds-cta-card__icon {
+  flex: none;
+  width: var(--ds-cta-icon-size, 56px);
+  height: var(--ds-cta-icon-size, 56px);
+  border-radius: 999px;
+  background: var(--ds-cta-icon-bg, color-mix(in srgb, var(--_cta-accent) 15%, transparent));
+  color: var(--ds-cta-icon-color, var(--_cta-accent));
+  display: grid;
+  place-items: center;
+  font-size: var(--ds-cta-icon-font-size, 22px);
+  animation: ds-cta-icon-glow 3s ease-in-out infinite;
+}
+
+@keyframes ds-cta-icon-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--_cta-accent) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 15px 4px color-mix(in srgb, var(--_cta-accent) 22%, transparent);
+  }
+}
+
+.ds-cta-card__text {
+  min-width: 0;
+}
+
+.ds-cta-card__title {
+  margin: 0;
+  font-size: var(--ds-cta-title-size, 1.08rem);
+  font-weight: var(--ds-cta-title-weight, 700);
+  color: var(--ds-cta-title-color, var(--theme-text-heading, inherit));
+  line-height: 1.3;
+}
+
+.ds-cta-card__description {
+  margin: 4px 0 0;
+  font-size: var(--ds-cta-description-size, 0.875rem);
+  color: var(--ds-cta-description-color, var(--theme-text-secondary, rgba(15, 23, 42, 0.68)));
+  max-width: 540px;
+  line-height: 1.45;
+}
+
+.ds-cta-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ds-cta-card__actions:empty {
+  display: none;
+}
+
+/* ── Pulso de atenção ── */
+.ds-cta-card--pulse {
+  animation: ds-cta-pulse 0.7s ease-out 3;
+  outline: 2px solid color-mix(in srgb, var(--_cta-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+@keyframes ds-cta-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--_cta-accent) 55%, transparent);
+    transform: scale(1);
+  }
+  40% {
+    box-shadow: 0 0 0 12px color-mix(in srgb, var(--_cta-accent) 18%, transparent);
+    transform: scale(1.01);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--_cta-accent) 0%, transparent);
+    transform: scale(1);
+  }
+}
+
+@media (min-width: 768px) {
+  .ds-cta-card {
+    flex-direction: row;
+    justify-content: space-between;
+    text-align: left;
+    padding: var(--ds-cta-padding-desktop, 24px 32px);
+  }
+
+  .ds-cta-card__content {
+    flex-direction: row;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .ds-cta-card__actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 767px) {
+  .ds-cta-card__actions {
+    width: 100%;
+  }
+
+  .ds-cta-card__actions ::ng-deep ds-button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-cta-card,
+  .ds-cta-card__icon,
+  .ds-cta-card--pulse {
+    animation: none;
+    transition: none;
+  }
+}

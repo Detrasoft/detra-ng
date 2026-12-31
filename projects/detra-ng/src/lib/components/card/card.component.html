@@ -1,0 +1,40 @@
+<section
+  class="ds-card"
+  [class]="'ds-card ds-card--' + variant + ' ds-card--pad-' + padding + (interactive ? ' ds-card--interactive' : '') + (cardClass ? ' ' + cardClass : '')"
+  [attr.aria-label]="ariaLabel"
+>
+  <header class="ds-card__header">
+    <div class="ds-card__header-main">
+      @if (title || subtitle || icon) {
+        <div class="ds-card__titles">
+          @if (title || icon) {
+            <h3 class="ds-card__title">
+              @if (icon) {
+                <i [class]="icon" class="ds-card__icon" aria-hidden="true"></i>
+              }
+              <span>{{ title }}</span>
+            </h3>
+          }
+          @if (subtitle) {
+            <p class="ds-card__subtitle">{{ subtitle }}</p>
+          }
+        </div>
+      }
+      <div class="ds-card__header-slot">
+        <ng-content select="[dsCardHeader]"></ng-content>
+      </div>
+    </div>
+
+    <div class="ds-card__actions">
+      <ng-content select="[dsCardActions]"></ng-content>
+    </div>
+  </header>
+
+  <div class="ds-card__body">
+    <ng-content></ng-content>
+  </div>
+
+  <footer class="ds-card__footer">
+    <ng-content select="[dsCardFooter]"></ng-content>
+  </footer>
+</section>

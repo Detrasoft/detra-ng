@@ -1,0 +1,26 @@
+<section
+  class="ds-cta-card"
+  [class]="'ds-cta-card ds-cta-card--' + tone + (pulse ? ' ds-cta-card--pulse' : '') + (cardClass ? ' ' + cardClass : '')"
+>
+  <div class="ds-cta-card__content">
+    @if (icon) {
+      <div class="ds-cta-card__icon" aria-hidden="true">
+        <i [class]="icon"></i>
+      </div>
+    }
+    <div class="ds-cta-card__text">
+      @if (title) {
+        <h3 class="ds-cta-card__title">{{ title }}</h3>
+      }
+      @if (description) {
+        <p class="ds-cta-card__description">{{ description }}</p>
+      }
+      <ng-content select="[dsCtaBody]"></ng-content>
+    </div>
+  </div>
+
+  <div class="ds-cta-card__actions">
+    <ng-content select="[dsCtaActions]"></ng-content>
+    <ng-content></ng-content>
+  </div>
+</section>
